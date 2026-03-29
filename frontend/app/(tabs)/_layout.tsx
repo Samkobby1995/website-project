@@ -53,9 +53,9 @@ export default function TabLayout() {
       <Tabs.Screen
         name="ea-bot"
         options={{
-          title: 'Custom EA',
+          title: 'AI Agent',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="code-slash" size={size} color={color} />
+            <Ionicons name="flash" size={size} color={color} />
           ),
         }}
       />
