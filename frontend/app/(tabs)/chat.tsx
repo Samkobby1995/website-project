@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -11,19 +11,31 @@ import {
   Keyboard,
   Modal,
   Alert,
+  Image,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Haptics from 'expo-haptics';
 import { LoadingSpinner } from '../../src/components/LoadingSpinner';
 import { chatWithAI } from '../../src/services/api';
 import { useAppStore } from '../../src/stores/appStore';
+
+interface Attachment {
+  type: 'image' | 'document';
+  uri: string;
+  name: string;
+  mimeType?: string;
+}
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
-  attachments?: string[];
+  attachments?: Attachment[];
 }
 
 const suggestionPrompts = [
@@ -49,20 +61,42 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showQuickActions, setShowQuickActions] = useState(false);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
   const scrollViewRef = useRef<ScrollView>(null);
+  const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  const sendMessage = async (text: string) => {
-    if (!text.trim()) return;
+  const triggerHaptic = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  }, []);
+
+  const sendMessage = async (text: string, attachments?: Attachment[]) => {
+    if (!text.trim() && (!attachments || attachments.length === 0)) return;
+
+    triggerHaptic();
+
+    const messageText = text.trim();
+    let fullMessage = messageText;
+
+    // If there are attachments, add their info to the context
+    if (attachments && attachments.length > 0) {
+      const attachInfo = attachments.map(a => `[Attached ${a.type}: ${a.name}]`).join(' ');
+      fullMessage = messageText ? `${messageText}\n\n${attachInfo}` : attachInfo;
+    }
 
     const userMessage: Message = {
       id: Date.now().toString(),
       role: 'user',
-      content: text.trim(),
+      content: messageText || 'Sent attachments',
       timestamp: new Date(),
+      attachments: attachments,
     };
 
     setMessages((prev) => [...prev, userMessage]);
     setInputText('');
+    setPendingAttachments([]);
     Keyboard.dismiss();
     setLoading(true);
 
@@ -71,8 +105,12 @@ export default function ChatScreen() {
     }, 100);
 
     try {
-      const response = await chatWithAI(text.trim(), undefined, preferredAIModel);
-      
+      const contextInfo = attachments && attachments.length > 0
+        ? `User attached ${attachments.length} file(s): ${attachments.map(a => a.name).join(', ')}. Please acknowledge the attachments and provide analysis if applicable.`
+        : undefined;
+
+      const response = await chatWithAI(fullMessage || 'Please analyze the attached files', contextInfo, preferredAIModel);
+
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
@@ -99,6 +137,7 @@ export default function ChatScreen() {
 
   const handleQuickAction = (actionId: string) => {
     setShowQuickActions(false);
+    triggerHaptic();
     const prompts: Record<string, string> = {
       strategy: 'Generate a high-probability trading strategy for EUR/USD on H1 timeframe with conservative risk management.',
       analysis: 'Provide a comprehensive market analysis for major forex pairs, gold, and Bitcoin for today.',
@@ -111,18 +150,116 @@ export default function ChatScreen() {
   };
 
   const handleVoiceInput = () => {
-    Alert.alert('Voice Input', 'Voice input feature coming soon! This will allow you to speak your trading questions.');
-  };
+    triggerHaptic();
+    // Start pulse animation
+    Animated.sequence([
+      Animated.timing(pulseAnim, { toValue: 1.3, duration: 300, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+    ]).start();
 
-  const handleAttachment = () => {
     Alert.alert(
-      'Attachments', 
-      'You can attach:\n• Chart screenshots for analysis\n• Trading journal entries\n• Strategy documents',
-      [{ text: 'OK' }]
+      '🎤 Voice Input',
+      'Voice recognition is available on mobile devices.\n\nTip: Use your device\'s built-in dictation:\n• iOS: Tap the microphone on keyboard\n• Android: Tap the microphone on Google keyboard',
+      [{ text: 'Got it', style: 'default' }]
     );
   };
 
+  const handlePickImage = async () => {
+    setShowAttachMenu(false);
+    triggerHaptic();
+
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Please grant camera roll permissions to attach images.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.7,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const asset = result.assets[0];
+        const name = asset.uri.split('/').pop() || 'chart_screenshot.jpg';
+        setPendingAttachments(prev => [...prev, {
+          type: 'image',
+          uri: asset.uri,
+          name: name,
+          mimeType: asset.mimeType || 'image/jpeg',
+        }]);
+      }
+    } catch (error) {
+      console.error('Image picker error:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    setShowAttachMenu(false);
+    triggerHaptic();
+
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Please grant camera permissions to take photos.');
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: false,
+        quality: 0.7,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        const asset = result.assets[0];
+        setPendingAttachments(prev => [...prev, {
+          type: 'image',
+          uri: asset.uri,
+          name: 'chart_photo.jpg',
+          mimeType: 'image/jpeg',
+        }]);
+      }
+    } catch (error) {
+      console.error('Camera error:', error);
+      Alert.alert('Error', 'Failed to take photo');
+    }
+  };
+
+  const handlePickDocument = async () => {
+    setShowAttachMenu(false);
+    triggerHaptic();
+
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['text/*', 'application/pdf', 'application/json'],
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setPendingAttachments(prev => [...prev, {
+          type: 'document',
+          uri: asset.uri,
+          name: asset.name || 'document',
+          mimeType: asset.mimeType || 'text/plain',
+        }]);
+      }
+    } catch (error) {
+      console.error('Document picker error:', error);
+      Alert.alert('Error', 'Failed to pick document');
+    }
+  };
+
+  const removeAttachment = (index: number) => {
+    triggerHaptic();
+    setPendingAttachments(prev => prev.filter((_, i) => i !== index));
+  };
+
   const clearChat = () => {
+    triggerHaptic();
     setMessages([]);
   };
 
@@ -153,7 +290,7 @@ export default function ChatScreen() {
                 <Ionicons name="trash-outline" size={20} color="#ef4444" />
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.headerButton} onPress={() => setShowSettings(true)}>
+            <TouchableOpacity style={styles.headerButton} onPress={() => { triggerHaptic(); setShowSettings(true); }}>
               <Ionicons name="settings-outline" size={20} color="#9ca3af" />
             </TouchableOpacity>
           </View>
@@ -232,6 +369,25 @@ export default function ChatScreen() {
                     {message.role === 'user' ? 'You' : 'Trading Agent'}
                   </Text>
                 </View>
+
+                {/* Show attachments if any */}
+                {message.attachments && message.attachments.length > 0 && (
+                  <View style={styles.messageAttachments}>
+                    {message.attachments.map((att, idx) => (
+                      <View key={idx} style={styles.attachmentPreview}>
+                        {att.type === 'image' ? (
+                          <Image source={{ uri: att.uri }} style={styles.attachmentImage} />
+                        ) : (
+                          <View style={styles.attachmentDoc}>
+                            <Ionicons name="document-text" size={20} color="#6366f1" />
+                            <Text style={styles.attachmentDocName} numberOfLines={1}>{att.name}</Text>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 <Text style={styles.messageText}>{message.content}</Text>
                 <Text style={styles.messageTime}>
                   {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -257,6 +413,32 @@ export default function ChatScreen() {
           )}
         </ScrollView>
 
+        {/* Pending Attachments Preview */}
+        {pendingAttachments.length > 0 && (
+          <View style={styles.pendingAttachments}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {pendingAttachments.map((att, idx) => (
+                <View key={idx} style={styles.pendingItem}>
+                  {att.type === 'image' ? (
+                    <Image source={{ uri: att.uri }} style={styles.pendingImage} />
+                  ) : (
+                    <View style={styles.pendingDocIcon}>
+                      <Ionicons name="document-text" size={22} color="#6366f1" />
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.removeAttachment}
+                    onPress={() => removeAttachment(idx)}
+                  >
+                    <Ionicons name="close-circle" size={18} color="#ef4444" />
+                  </TouchableOpacity>
+                  <Text style={styles.pendingName} numberOfLines={1}>{att.name}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Enhanced Input Area */}
         <View style={styles.inputWrapper}>
           <View style={styles.inputContainer}>
@@ -271,31 +453,85 @@ export default function ChatScreen() {
               editable={!loading}
             />
           </View>
-          
+
           <View style={styles.inputActions}>
             <View style={styles.leftActions}>
-              <TouchableOpacity style={styles.actionButton} onPress={handleAttachment}>
+              <TouchableOpacity style={styles.actionButton} onPress={() => { triggerHaptic(); setShowAttachMenu(true); }}>
                 <Ionicons name="attach" size={22} color="#9ca3af" />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.actionButton} onPress={() => setShowQuickActions(true)}>
-                <Ionicons name="options" size={22} color="#9ca3af" />
+              <TouchableOpacity style={styles.actionButton} onPress={() => { triggerHaptic(); setShowQuickActions(true); }}>
+                <Ionicons name="flash" size={22} color="#9ca3af" />
               </TouchableOpacity>
             </View>
-            
+
             <View style={styles.rightActions}>
-              <TouchableOpacity style={styles.actionButton} onPress={handleVoiceInput}>
-                <Ionicons name="mic" size={22} color="#9ca3af" />
-              </TouchableOpacity>
+              <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+                <TouchableOpacity style={styles.actionButton} onPress={handleVoiceInput}>
+                  <Ionicons name="mic" size={22} color="#9ca3af" />
+                </TouchableOpacity>
+              </Animated.View>
               <TouchableOpacity
-                style={[styles.sendButton, (!inputText.trim() || loading) && styles.sendButtonDisabled]}
-                onPress={() => sendMessage(inputText)}
-                disabled={!inputText.trim() || loading}
+                style={[styles.sendButton, (!inputText.trim() && pendingAttachments.length === 0 || loading) && styles.sendButtonDisabled]}
+                onPress={() => sendMessage(inputText, pendingAttachments.length > 0 ? pendingAttachments : undefined)}
+                disabled={(!inputText.trim() && pendingAttachments.length === 0) || loading}
               >
                 <Ionicons name="arrow-up" size={20} color="#ffffff" />
               </TouchableOpacity>
             </View>
           </View>
         </View>
+
+        {/* Attachment Menu Modal */}
+        <Modal
+          visible={showAttachMenu}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setShowAttachMenu(false)}
+        >
+          <TouchableOpacity
+            style={styles.modalOverlay}
+            activeOpacity={1}
+            onPress={() => setShowAttachMenu(false)}
+          >
+            <View style={styles.attachMenuContent}>
+              <View style={styles.modalHandle} />
+              <Text style={styles.attachMenuTitle}>Attach Files</Text>
+
+              <TouchableOpacity style={styles.attachOption} onPress={handlePickImage}>
+                <View style={[styles.attachOptionIcon, { backgroundColor: 'rgba(99, 102, 241, 0.15)' }]}>
+                  <Ionicons name="images" size={24} color="#6366f1" />
+                </View>
+                <View style={styles.attachOptionInfo}>
+                  <Text style={styles.attachOptionTitle}>Photo Library</Text>
+                  <Text style={styles.attachOptionDesc}>Attach chart screenshots for analysis</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.attachOption} onPress={handleTakePhoto}>
+                <View style={[styles.attachOptionIcon, { backgroundColor: 'rgba(34, 197, 94, 0.15)' }]}>
+                  <Ionicons name="camera" size={24} color="#22c55e" />
+                </View>
+                <View style={styles.attachOptionInfo}>
+                  <Text style={styles.attachOptionTitle}>Take Photo</Text>
+                  <Text style={styles.attachOptionDesc}>Capture your trading screen</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.attachOption} onPress={handlePickDocument}>
+                <View style={[styles.attachOptionIcon, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
+                  <Ionicons name="document-text" size={24} color="#f59e0b" />
+                </View>
+                <View style={styles.attachOptionInfo}>
+                  <Text style={styles.attachOptionTitle}>Document</Text>
+                  <Text style={styles.attachOptionDesc}>Attach trading journals or strategy docs</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#6b7280" />
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </Modal>
 
         {/* Settings Modal */}
         <Modal
@@ -306,18 +542,19 @@ export default function ChatScreen() {
         >
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
+              <View style={styles.modalHandle} />
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Chat Settings</Text>
                 <TouchableOpacity onPress={() => setShowSettings(false)}>
                   <Ionicons name="close" size={24} color="#ffffff" />
                 </TouchableOpacity>
               </View>
-              
+
               <Text style={styles.settingLabel}>AI Model</Text>
               <View style={styles.modelSelector}>
                 <TouchableOpacity
                   style={[styles.modelOption, preferredAIModel === 'openai' && styles.modelOptionActive]}
-                  onPress={() => setPreferredAIModel('openai')}
+                  onPress={() => { setPreferredAIModel('openai'); triggerHaptic(); }}
                 >
                   <Ionicons name="sparkles" size={20} color={preferredAIModel === 'openai' ? '#ffffff' : '#6b7280'} />
                   <View>
@@ -327,7 +564,7 @@ export default function ChatScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.modelOption, preferredAIModel === 'claude' && styles.modelOptionActive]}
-                  onPress={() => setPreferredAIModel('claude')}
+                  onPress={() => { setPreferredAIModel('claude'); triggerHaptic(); }}
                 >
                   <Ionicons name="sparkles" size={20} color={preferredAIModel === 'claude' ? '#ffffff' : '#6b7280'} />
                   <View>
@@ -336,7 +573,10 @@ export default function ChatScreen() {
                   </View>
                 </TouchableOpacity>
               </View>
-              
+
+              <View style={styles.settingsDivider} />
+
+              <Text style={styles.settingLabel}>Chat Actions</Text>
               <TouchableOpacity style={styles.clearChatButton} onPress={() => { clearChat(); setShowSettings(false); }}>
                 <Ionicons name="trash-outline" size={20} color="#ef4444" />
                 <Text style={styles.clearChatText}>Clear Chat History</Text>
@@ -354,13 +594,14 @@ export default function ChatScreen() {
         >
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
+              <View style={styles.modalHandle} />
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Quick Actions</Text>
                 <TouchableOpacity onPress={() => setShowQuickActions(false)}>
                   <Ionicons name="close" size={24} color="#ffffff" />
                 </TouchableOpacity>
               </View>
-              
+
               {quickActions.map((action) => (
                 <TouchableOpacity
                   key={action.id}
@@ -433,6 +674,14 @@ const styles = StyleSheet.create({
   userAvatar: { backgroundColor: '#4f46e5' },
   assistantAvatar: { backgroundColor: '#22c55e' },
   messageRole: { fontSize: 11, color: 'rgba(255, 255, 255, 0.7)', fontWeight: '600' },
+  messageAttachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  attachmentPreview: { borderRadius: 8, overflow: 'hidden' },
+  attachmentImage: { width: 120, height: 90, borderRadius: 8 },
+  attachmentDoc: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: 'rgba(99, 102, 241, 0.15)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
+  },
+  attachmentDocName: { fontSize: 12, color: '#d1d5db', maxWidth: 100 },
   messageText: { fontSize: 14, color: '#ffffff', lineHeight: 22 },
   messageTime: { fontSize: 10, color: 'rgba(255, 255, 255, 0.5)', marginTop: 8, alignSelf: 'flex-end' },
   typingIndicator: { flexDirection: 'row', gap: 4, paddingVertical: 8 },
@@ -440,6 +689,18 @@ const styles = StyleSheet.create({
   typingDot1: { opacity: 0.4 },
   typingDot2: { opacity: 0.7 },
   typingDot3: { opacity: 1 },
+  pendingAttachments: {
+    paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#1e1e2e',
+    backgroundColor: '#0d0d1a',
+  },
+  pendingItem: { alignItems: 'center', marginRight: 12, width: 70 },
+  pendingImage: { width: 60, height: 60, borderRadius: 10 },
+  pendingDocIcon: {
+    width: 60, height: 60, borderRadius: 10, backgroundColor: '#1e1e2e',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  removeAttachment: { position: 'absolute', top: -4, right: -4, zIndex: 1 },
+  pendingName: { fontSize: 9, color: '#9ca3af', marginTop: 4 },
   inputWrapper: { padding: 12, backgroundColor: '#0d0d1a', borderTopWidth: 1, borderTopColor: '#1e1e2e' },
   inputContainer: {
     backgroundColor: '#1e1e2e', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10,
@@ -460,10 +721,15 @@ const styles = StyleSheet.create({
   sendButtonDisabled: { backgroundColor: '#3f3f5e' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.8)', justifyContent: 'flex-end' },
   modalContent: { backgroundColor: '#1e1e2e', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
+  modalHandle: {
+    width: 40, height: 4, borderRadius: 2, backgroundColor: '#4b5563',
+    alignSelf: 'center', marginBottom: 16,
+  },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
   modalTitle: { fontSize: 20, fontWeight: '700', color: '#ffffff' },
   settingLabel: { fontSize: 14, color: '#9ca3af', marginBottom: 12 },
-  modelSelector: { gap: 12, marginBottom: 24 },
+  settingsDivider: { height: 1, backgroundColor: '#2e2e4e', marginVertical: 16 },
+  modelSelector: { gap: 12, marginBottom: 16 },
   modelOption: {
     flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
     backgroundColor: '#0d0d1a', borderRadius: 14, borderWidth: 2, borderColor: '#2e2e4e',
@@ -477,6 +743,16 @@ const styles = StyleSheet.create({
     padding: 16, backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: 14,
   },
   clearChatText: { fontSize: 15, fontWeight: '600', color: '#ef4444' },
+  attachMenuContent: { backgroundColor: '#1e1e2e', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
+  attachMenuTitle: { fontSize: 18, fontWeight: '700', color: '#ffffff', marginBottom: 20 },
+  attachOption: {
+    flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
+    backgroundColor: '#0d0d1a', borderRadius: 14, marginBottom: 10,
+  },
+  attachOptionIcon: { width: 48, height: 48, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
+  attachOptionInfo: { flex: 1 },
+  attachOptionTitle: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  attachOptionDesc: { fontSize: 12, color: '#6b7280', marginTop: 2 },
   quickActionItem: {
     flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
     backgroundColor: '#0d0d1a', borderRadius: 14, marginBottom: 10,

@@ -12,7 +12,7 @@ const api = axios.create({
 });
 
 // Market Data
-export const getMarketData = async (marketType?: string): Promise<{ data: MarketInstrument[]; timestamp: string }> => {
+export const getMarketData = async (marketType?: string): Promise<{ data: MarketInstrument[]; timestamp: string; source?: string }> => {
   const params = marketType && marketType !== 'all' ? { market_type: marketType } : {};
   const response = await api.get('/market-data', { params });
   return response.data;

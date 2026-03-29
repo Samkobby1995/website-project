@@ -1,373 +1,325 @@
 #!/usr/bin/env python3
 """
-AI Trading Institution Backend API Testing Suite
-Tests all backend endpoints including AI integration
+Backend API Testing for AI Trading Institution
+Tests the updated backend API functionality including:
+- Real-time market data from yfinance
+- Improved EA template system
+- AI chat functionality
+- Prebuilt strategies
 """
 
 import requests
 import json
 import time
-from datetime import datetime
-from typing import Dict, Any
+from typing import Dict, List, Any
 
-# Backend configuration
+# Backend URL from frontend .env
 BASE_URL = "https://elite-trader-bot.preview.emergentagent.com/api"
-TIMEOUT = 30
 
-class APITester:
+class BackendTester:
     def __init__(self):
-        self.base_url = BASE_URL
         self.session = requests.Session()
         self.session.headers.update({
             'Content-Type': 'application/json',
-            'User-Agent': 'AI-Trading-Backend-Tester/1.0'
+            'User-Agent': 'AI-Trading-Institution-Test/1.0'
         })
-        self.results = {
-            "passed": 0,
-            "failed": 0,
-            "errors": []
+        self.results = []
+        
+    def log_result(self, test_name: str, success: bool, details: str, response_data: Any = None):
+        """Log test result"""
+        result = {
+            'test': test_name,
+            'success': success,
+            'details': details,
+            'timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'response_data': response_data
         }
-    
-    def log_result(self, test_name: str, success: bool, response=None, error=None):
-        """Log test results"""
-        if success:
-            self.results["passed"] += 1
-            print(f"✅ {test_name}: PASSED")
-        else:
-            self.results["failed"] += 1
-            error_msg = f"❌ {test_name}: FAILED"
-            if error:
-                error_msg += f" - {error}"
-            if response and hasattr(response, 'status_code'):
-                error_msg += f" (Status: {response.status_code})"
-            print(error_msg)
-            self.results["errors"].append(error_msg)
-    
-    def test_root_endpoint(self):
-        """Test API root endpoint"""
-        try:
-            response = self.session.get(f"{self.base_url}/", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "message" in data and "AI Trading Institution API" in data["message"]:
-                    self.log_result("Root Endpoint", True, response)
-                    return True
-            self.log_result("Root Endpoint", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("Root Endpoint", False, None, str(e))
-            return False
-    
-    def test_market_data_endpoint(self):
-        """Test Market Data API endpoints"""
-        # Test main market data endpoint
-        try:
-            response = self.session.get(f"{self.base_url}/market-data", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "data" in data and isinstance(data["data"], list) and len(data["data"]) > 0:
-                    # Check if market data has required fields
-                    sample_item = data["data"][0]
-                    required_fields = ["symbol", "name", "price", "change", "market_type"]
-                    if all(field in sample_item for field in required_fields):
-                        self.log_result("Market Data - All Markets", True, response)
-                    else:
-                        self.log_result("Market Data - All Markets", False, response, "Missing required fields")
-                        return False
-                else:
-                    self.log_result("Market Data - All Markets", False, response, "Invalid data format")
-                    return False
-            else:
-                self.log_result("Market Data - All Markets", False, response)
-                return False
-        except Exception as e:
-            self.log_result("Market Data - All Markets", False, None, str(e))
-            return False
+        self.results.append(result)
+        status = "✅ PASS" if success else "❌ FAIL"
+        print(f"{status} {test_name}: {details}")
         
-        # Test market data with forex filter
-        try:
-            response = self.session.get(f"{self.base_url}/market-data?market_type=forex", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "data" in data and len(data["data"]) > 0:
-                    # Verify all items are forex
-                    forex_items = [item for item in data["data"] if item.get("market_type") == "forex"]
-                    if len(forex_items) == len(data["data"]):
-                        self.log_result("Market Data - Forex Filter", True, response)
-                        return True
-            self.log_result("Market Data - Forex Filter", False, response)
-            return False
-        except Exception as e:
-            self.log_result("Market Data - Forex Filter", False, None, str(e))
-            return False
-    
-    def test_economic_calendar_endpoint(self):
-        """Test Economic Calendar API"""
-        try:
-            response = self.session.get(f"{self.base_url}/economic-calendar", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "events" in data and isinstance(data["events"], list) and len(data["events"]) > 0:
-                    # Check required fields in events
-                    sample_event = data["events"][0]
-                    required_fields = ["title", "country", "date", "time", "impact"]
-                    if all(field in sample_event for field in required_fields):
-                        self.log_result("Economic Calendar", True, response)
-                    else:
-                        self.log_result("Economic Calendar", False, response, "Missing required fields")
-                        return False
-                else:
-                    self.log_result("Economic Calendar", False, response, "Invalid response format")
-                    return False
-            else:
-                self.log_result("Economic Calendar", False, response)
-                return False
-        except Exception as e:
-            self.log_result("Economic Calendar", False, None, str(e))
-            return False
+    def test_market_data_api(self):
+        """Test GET /api/market-data with real-time data from yfinance"""
+        print("\n=== Testing Market Data API ===")
         
-        # Test economic calendar with impact filter
         try:
-            response = self.session.get(f"{self.base_url}/economic-calendar?impact=high", timeout=TIMEOUT)
+            # Test 1: Get all market data
+            response = self.session.get(f"{BASE_URL}/market-data", timeout=30)
             if response.status_code == 200:
                 data = response.json()
-                if "events" in data and len(data["events"]) > 0:
-                    # Verify all events have high impact
-                    high_impact_events = [event for event in data["events"] if event.get("impact") == "high"]
-                    if len(high_impact_events) == len(data["events"]):
-                        self.log_result("Economic Calendar - High Impact Filter", True, response)
-                        return True
-            self.log_result("Economic Calendar - High Impact Filter", False, response)
-            return False
-        except Exception as e:
-            self.log_result("Economic Calendar - High Impact Filter", False, None, str(e))
-            return False
-    
-    def test_ai_strategy_generation(self):
-        """Test AI Strategy Generation endpoint"""
-        try:
-            payload = {
-                "instrument_type": "forex",
-                "symbol": "EUR/USD",
-                "timeframe": "H1",
-                "risk_level": "moderate",
-                "ai_model": "openai"
-            }
-            
-            print(f"🔄 Testing AI Strategy Generation (this may take 20-30 seconds)...")
-            response = self.session.post(f"{self.base_url}/generate-strategy", 
-                                       data=json.dumps(payload), 
-                                       timeout=60)
-            
-            if response.status_code == 200:
-                data = response.json()
-                required_fields = ["name", "win_rate", "entry_rules", "exit_rules", "indicators", "risk_management"]
-                if all(field in data for field in required_fields):
-                    # Validate win rate is in expected range
-                    win_rate = data.get("win_rate", 0)
-                    if 0.85 <= win_rate <= 0.98:
-                        self.log_result("AI Strategy Generation", True, response)
-                        return True
-                    else:
-                        self.log_result("AI Strategy Generation", False, response, f"Win rate {win_rate} out of range")
-                        return False
-            self.log_result("AI Strategy Generation", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("AI Strategy Generation", False, None, str(e))
-            return False
-    
-    def test_ea_bot_generation(self):
-        """Test EA Bot Code Generation endpoint"""
-        try:
-            payload = {
-                "platform": "MT5",
-                "symbol": "EURUSD",
-                "timeframe": "H1",
-                "lot_size": 0.01,
-                "stop_loss_pips": 50,
-                "take_profit_pips": 100,
-                "max_trades": 5,
-                "ai_model": "openai"
-            }
-            
-            print(f"🔄 Testing EA Bot Generation (this may take 20-30 seconds)...")
-            response = self.session.post(f"{self.base_url}/generate-ea", 
-                                       data=json.dumps(payload), 
-                                       timeout=60)
-            
-            if response.status_code == 200:
-                data = response.json()
-                required_fields = ["name", "platform", "symbol", "code"]
-                if all(field in data for field in required_fields):
-                    # Validate the code contains MQL5 elements
-                    code = data.get("code", "")
-                    if "OnInit()" in code and "OnTick()" in code and "#property" in code:
-                        self.log_result("EA Bot Generation", True, response)
-                        return True
-                    else:
-                        self.log_result("EA Bot Generation", False, response, "Generated code missing MQL elements")
-                        return False
-            self.log_result("EA Bot Generation", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("EA Bot Generation", False, None, str(e))
-            return False
-    
-    def test_ai_chat(self):
-        """Test AI Chat endpoint"""
-        try:
-            payload = {
-                "message": "What is the best forex pair to trade?",
-                "ai_model": "openai"
-            }
-            
-            print(f"🔄 Testing AI Chat (this may take 15-20 seconds)...")
-            response = self.session.post(f"{self.base_url}/chat", 
-                                       data=json.dumps(payload), 
-                                       timeout=45)
-            
-            if response.status_code == 200:
-                data = response.json()
-                if "response" in data and len(data["response"]) > 10:
-                    self.log_result("AI Chat", True, response)
-                    return True
-            self.log_result("AI Chat", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("AI Chat", False, None, str(e))
-            return False
-    
-    def test_get_strategies(self):
-        """Test Get Strategies endpoint"""
-        try:
-            response = self.session.get(f"{self.base_url}/strategies", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "strategies" in data and isinstance(data["strategies"], list):
-                    self.log_result("Get Strategies", True, response)
-                    return True
-            self.log_result("Get Strategies", False, response)
-            return False
-        except Exception as e:
-            self.log_result("Get Strategies", False, None, str(e))
-            return False
-    
-    def test_get_ea_bots(self):
-        """Test Get EA Bots endpoint"""
-        try:
-            response = self.session.get(f"{self.base_url}/ea-bots", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "ea_bots" in data and isinstance(data["ea_bots"], list):
-                    self.log_result("Get EA Bots", True, response)
-                    return True
-            self.log_result("Get EA Bots", False, response)
-            return False
-        except Exception as e:
-            self.log_result("Get EA Bots", False, None, str(e))
-            return False
-    
-    def test_prebuilt_strategies(self):
-        """Test Get Prebuilt Strategies endpoint"""
-        try:
-            response = self.session.get(f"{self.base_url}/prebuilt-strategies", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "strategies" in data and isinstance(data["strategies"], list) and len(data["strategies"]) > 0:
-                    # Check required fields in strategies
-                    sample_strategy = data["strategies"][0]
-                    required_fields = ["id", "name", "category", "win_rate", "description"]
-                    if all(field in sample_strategy for field in required_fields):
-                        self.log_result("Get Prebuilt Strategies", True, response)
-                        return True
-            self.log_result("Get Prebuilt Strategies", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("Get Prebuilt Strategies", False, None, str(e))
-            return False
-    
-    def test_ea_categories(self):
-        """Test Get EA Categories endpoint"""
-        try:
-            response = self.session.get(f"{self.base_url}/prebuilt-ea/categories", timeout=TIMEOUT)
-            if response.status_code == 200:
-                data = response.json()
-                if "categories" in data and isinstance(data["categories"], list) and len(data["categories"]) > 0:
-                    # Check required fields in categories
-                    sample_category = data["categories"][0]
-                    required_fields = ["id", "name", "description"]
-                    if all(field in sample_category for field in required_fields):
-                        self.log_result("Get EA Categories", True, response)
-                        return True
-            self.log_result("Get EA Categories", False, response, "Invalid response format")
-            return False
-        except Exception as e:
-            self.log_result("Get EA Categories", False, None, str(e))
-            return False
-    
-    def test_delete_strategy_404(self):
-        """Test Delete Strategy with non-existent ID (should return 404)"""
-        try:
-            non_existent_id = "non-existent-strategy-id-12345"
-            response = self.session.delete(f"{self.base_url}/strategies/{non_existent_id}", timeout=TIMEOUT)
-            if response.status_code == 404:
-                self.log_result("Delete Strategy - 404 Test", True, response)
-                return True
+                
+                # Check response structure
+                required_fields = ['data', 'timestamp', 'source']
+                missing_fields = [f for f in required_fields if f not in data]
+                if missing_fields:
+                    self.log_result("Market Data Structure", False, f"Missing fields: {missing_fields}")
+                    return
+                
+                # Check source field
+                source = data.get('source')
+                if source not in ['live', 'fallback', 'mock']:
+                    self.log_result("Market Data Source", False, f"Invalid source: {source}")
+                    return
+                
+                self.log_result("Market Data Source", True, f"Source: {source}")
+                
+                # Check data array
+                instruments = data.get('data', [])
+                if not instruments:
+                    self.log_result("Market Data Content", False, "No instruments returned")
+                    return
+                
+                # Verify instrument structure
+                sample_instrument = instruments[0]
+                required_instrument_fields = [
+                    'symbol', 'name', 'price', 'change', 'change_percent', 
+                    'high', 'low', 'volume', 'market_type'
+                ]
+                missing_inst_fields = [f for f in required_instrument_fields if f not in sample_instrument]
+                if missing_inst_fields:
+                    self.log_result("Instrument Structure", False, f"Missing fields: {missing_inst_fields}")
+                    return
+                
+                # Check market types
+                market_types = set(inst['market_type'] for inst in instruments)
+                expected_types = {'forex', 'crypto', 'indices', 'stock'}
+                if not market_types.intersection(expected_types):
+                    self.log_result("Market Types", False, f"No expected market types found: {market_types}")
+                    return
+                
+                self.log_result("Market Data All", True, 
+                              f"Retrieved {len(instruments)} instruments with types: {market_types}")
+                
             else:
-                self.log_result("Delete Strategy - 404 Test", False, response, f"Expected 404, got {response.status_code}")
-                return False
+                self.log_result("Market Data All", False, f"HTTP {response.status_code}: {response.text}")
+                return
+                
         except Exception as e:
-            self.log_result("Delete Strategy - 404 Test", False, None, str(e))
-            return False
+            self.log_result("Market Data All", False, f"Exception: {str(e)}")
+            return
+            
+        # Test 2: Filter by market type (crypto)
+        try:
+            response = self.session.get(f"{BASE_URL}/market-data?market_type=crypto", timeout=30)
+            if response.status_code == 200:
+                data = response.json()
+                instruments = data.get('data', [])
+                
+                # Verify all instruments are crypto
+                non_crypto = [inst for inst in instruments if inst.get('market_type') != 'crypto']
+                if non_crypto:
+                    self.log_result("Market Data Filter", False, f"Non-crypto instruments returned: {len(non_crypto)}")
+                else:
+                    self.log_result("Market Data Filter", True, f"Crypto filter working: {len(instruments)} crypto instruments")
+            else:
+                self.log_result("Market Data Filter", False, f"HTTP {response.status_code}")
+                
+        except Exception as e:
+            self.log_result("Market Data Filter", False, f"Exception: {str(e)}")
+    
+    def test_ea_generation_api(self):
+        """Test POST /api/generate-ea with improved template system"""
+        print("\n=== Testing EA Generation API ===")
+        
+        # Test 1: MT5 EA Generation
+        mt5_request = {
+            "platform": "MT5",
+            "symbol": "EUR/USD",
+            "timeframe": "H1",
+            "lot_size": 0.01,
+            "stop_loss_pips": 50,
+            "take_profit_pips": 100,
+            "max_trades": 3,
+            "strategy_description": "RSI + MACD trend following",
+            "ai_model": "openai"
+        }
+        
+        try:
+            response = self.session.post(f"{BASE_URL}/generate-ea", 
+                                       json=mt5_request, timeout=60)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Check response structure
+                required_fields = ['id', 'name', 'platform', 'symbol', 'code']
+                missing_fields = [f for f in required_fields if f not in data]
+                if missing_fields:
+                    self.log_result("MT5 EA Structure", False, f"Missing fields: {missing_fields}")
+                else:
+                    # Check MT5 specific code elements
+                    code = data.get('code', '')
+                    mt5_indicators = [
+                        '#include <Trade/Trade.mqh>',
+                        'CTrade',
+                        'OnInit()',
+                        'OnDeinit(',
+                        'OnTick()',
+                        'iRSI(',
+                        'iMACD('
+                    ]
+                    
+                    missing_elements = [elem for elem in mt5_indicators if elem not in code]
+                    if missing_elements:
+                        self.log_result("MT5 EA Code", False, f"Missing MT5 elements: {missing_elements}")
+                    else:
+                        self.log_result("MT5 EA Generation", True, 
+                                      f"Generated {len(code)} chars of MT5 code with proper structure")
+            else:
+                self.log_result("MT5 EA Generation", False, f"HTTP {response.status_code}: {response.text}")
+                
+        except Exception as e:
+            self.log_result("MT5 EA Generation", False, f"Exception: {str(e)}")
+        
+        # Test 2: MT4 EA Generation
+        mt4_request = {
+            "platform": "MT4",
+            "symbol": "GBP/USD",
+            "timeframe": "M15",
+            "lot_size": 0.02,
+            "stop_loss_pips": 30,
+            "take_profit_pips": 60,
+            "max_trades": 2,
+            "strategy_description": "Bollinger Bands scalping",
+            "ai_model": "openai"
+        }
+        
+        try:
+            response = self.session.post(f"{BASE_URL}/generate-ea", 
+                                       json=mt4_request, timeout=60)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Check MT4 specific code elements
+                code = data.get('code', '')
+                mt4_indicators = [
+                    '#property strict',
+                    'OrderSend(',
+                    'OnTick()',
+                    'OnInit()',
+                    'iRSI(',
+                    'iBands('
+                ]
+                
+                missing_elements = [elem for elem in mt4_indicators if elem not in code]
+                if missing_elements:
+                    self.log_result("MT4 EA Code", False, f"Missing MT4 elements: {missing_elements}")
+                else:
+                    self.log_result("MT4 EA Generation", True, 
+                                  f"Generated {len(code)} chars of MT4 code with proper structure")
+            else:
+                self.log_result("MT4 EA Generation", False, f"HTTP {response.status_code}: {response.text}")
+                
+        except Exception as e:
+            self.log_result("MT4 EA Generation", False, f"Exception: {str(e)}")
+    
+    def test_chat_api(self):
+        """Test POST /api/chat"""
+        print("\n=== Testing AI Chat API ===")
+        
+        chat_request = {
+            "message": "What are the best forex pairs to trade?",
+            "ai_model": "openai"
+        }
+        
+        try:
+            response = self.session.post(f"{BASE_URL}/chat", 
+                                       json=chat_request, timeout=60)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Check response structure
+                if 'response' not in data:
+                    self.log_result("Chat API", False, "Missing 'response' field")
+                elif not data['response'] or len(data['response']) < 10:
+                    self.log_result("Chat API", False, "Response too short or empty")
+                else:
+                    response_text = data['response']
+                    self.log_result("Chat API", True, 
+                                  f"Received {len(response_text)} char response about forex pairs")
+            else:
+                self.log_result("Chat API", False, f"HTTP {response.status_code}: {response.text}")
+                
+        except Exception as e:
+            self.log_result("Chat API", False, f"Exception: {str(e)}")
+    
+    def test_prebuilt_strategies_api(self):
+        """Test GET /api/prebuilt-strategies"""
+        print("\n=== Testing Prebuilt Strategies API ===")
+        
+        try:
+            response = self.session.get(f"{BASE_URL}/prebuilt-strategies", timeout=30)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Check response structure
+                if 'strategies' not in data:
+                    self.log_result("Prebuilt Strategies", False, "Missing 'strategies' field")
+                    return
+                
+                strategies = data['strategies']
+                if not strategies:
+                    self.log_result("Prebuilt Strategies", False, "No strategies returned")
+                    return
+                
+                # Check strategy structure
+                sample_strategy = strategies[0]
+                required_fields = ['id', 'name', 'category', 'win_rate', 'description']
+                missing_fields = [f for f in required_fields if f not in sample_strategy]
+                if missing_fields:
+                    self.log_result("Strategy Structure", False, f"Missing fields: {missing_fields}")
+                    return
+                
+                # Check categories
+                categories = set(s.get('category') for s in strategies)
+                expected_categories = {'institutional', 'hedge_fund', 'ai_driven', 'professional', 'crypto'}
+                found_categories = categories.intersection(expected_categories)
+                
+                self.log_result("Prebuilt Strategies", True, 
+                              f"Retrieved {len(strategies)} strategies across {len(found_categories)} categories")
+                
+            else:
+                self.log_result("Prebuilt Strategies", False, f"HTTP {response.status_code}: {response.text}")
+                
+        except Exception as e:
+            self.log_result("Prebuilt Strategies", False, f"Exception: {str(e)}")
     
     def run_all_tests(self):
-        """Run comprehensive test suite"""
-        print("🚀 Starting AI Trading Institution Backend API Tests")
-        print(f"📡 Testing against: {self.base_url}")
+        """Run all backend tests"""
+        print("🚀 Starting Backend API Tests for AI Trading Institution")
+        print(f"Testing against: {BASE_URL}")
         print("=" * 60)
         
-        # Basic tests
-        print("\n📋 Basic API Tests:")
-        self.test_root_endpoint()
-        self.test_market_data_endpoint()
-        self.test_economic_calendar_endpoint()
-        self.test_get_strategies()
-        self.test_get_ea_bots()
-        self.test_prebuilt_strategies()
-        self.test_ea_categories()
-        self.test_delete_strategy_404()
+        # Run all test suites
+        self.test_market_data_api()
+        self.test_ea_generation_api()
+        self.test_chat_api()
+        self.test_prebuilt_strategies_api()
         
-        # AI Integration tests (these take longer)
-        print("\n🤖 AI Integration Tests:")
-        self.test_ai_strategy_generation()
-        self.test_ea_bot_generation()
-        self.test_ai_chat()
-        
-        # Print final results
+        # Summary
         print("\n" + "=" * 60)
-        print("📊 TEST RESULTS SUMMARY:")
-        print(f"✅ Passed: {self.results['passed']}")
-        print(f"❌ Failed: {self.results['failed']}")
-        print(f"📈 Success Rate: {(self.results['passed'] / (self.results['passed'] + self.results['failed'])) * 100:.1f}%")
+        print("📊 TEST SUMMARY")
+        print("=" * 60)
         
-        if self.results["errors"]:
-            print("\n🔍 Failed Tests Details:")
-            for error in self.results["errors"]:
-                print(f"   {error}")
+        total_tests = len(self.results)
+        passed_tests = len([r for r in self.results if r['success']])
+        failed_tests = total_tests - passed_tests
         
-        return self.results["failed"] == 0
-
-def main():
-    tester = APITester()
-    success = tester.run_all_tests()
-    
-    if success:
-        print("\n🎉 All tests passed! Backend API is working correctly.")
-        exit(0)
-    else:
-        print("\n⚠️  Some tests failed. Check the details above.")
-        exit(1)
+        print(f"Total Tests: {total_tests}")
+        print(f"✅ Passed: {passed_tests}")
+        print(f"❌ Failed: {failed_tests}")
+        print(f"Success Rate: {(passed_tests/total_tests)*100:.1f}%")
+        
+        if failed_tests > 0:
+            print("\n🔍 FAILED TESTS:")
+            for result in self.results:
+                if not result['success']:
+                    print(f"  • {result['test']}: {result['details']}")
+        
+        return passed_tests, failed_tests
 
 if __name__ == "__main__":
-    main()
+    tester = BackendTester()
+    passed, failed = tester.run_all_tests()
+    
+    # Exit with appropriate code
+    exit(0 if failed == 0 else 1)

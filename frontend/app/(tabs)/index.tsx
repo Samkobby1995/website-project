@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,9 +6,11 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { MarketCard } from '../../src/components/MarketCard';
 import { LoadingSpinner } from '../../src/components/LoadingSpinner';
 import { getMarketData } from '../../src/services/api';
@@ -28,12 +30,21 @@ export default function MarketsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState('');
+  const [dataSource, setDataSource] = useState('');
+  const autoRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const triggerHaptic = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  }, []);
 
   const fetchMarketData = async () => {
     try {
       const response = await getMarketData(selectedMarketType);
       setMarketData(response.data);
       setLastUpdate(new Date().toLocaleTimeString());
+      setDataSource(response.source || 'live');
     } catch (error) {
       console.error('Failed to fetch market data:', error);
     } finally {
@@ -44,9 +55,15 @@ export default function MarketsScreen() {
 
   useEffect(() => {
     fetchMarketData();
+    // Auto-refresh every 60 seconds
+    autoRefreshRef.current = setInterval(fetchMarketData, 60000);
+    return () => {
+      if (autoRefreshRef.current) clearInterval(autoRefreshRef.current);
+    };
   }, [selectedMarketType]);
 
   const onRefresh = useCallback(() => {
+    triggerHaptic();
     setRefreshing(true);
     fetchMarketData();
   }, [selectedMarketType]);
@@ -83,7 +100,7 @@ export default function MarketsScreen() {
               styles.filterButton,
               selectedMarketType === type.id && styles.filterButtonActive,
             ]}
-            onPress={() => setSelectedMarketType(type.id)}
+            onPress={() => { setSelectedMarketType(type.id); triggerHaptic(); }}
           >
             <Ionicons
               name={type.icon as any}
@@ -153,7 +170,13 @@ export default function MarketsScreen() {
       {/* Last Update */}
       {lastUpdate && (
         <View style={styles.lastUpdateBar}>
-          <Text style={styles.lastUpdateText}>Last update: {lastUpdate}</Text>
+          <View style={styles.updateInfo}>
+            <Ionicons name={dataSource === 'live' ? 'wifi' : 'cloud-offline'} size={12} color={dataSource === 'live' ? '#22c55e' : '#f59e0b'} />
+            <Text style={styles.lastUpdateText}>
+              {dataSource === 'live' ? 'Live data' : 'Cached data'} • Updated {lastUpdate}
+            </Text>
+          </View>
+          <Text style={styles.autoRefreshText}>Auto-refresh: 60s</Text>
         </View>
       )}
     </SafeAreaView>
@@ -268,10 +291,22 @@ const styles = StyleSheet.create({
   lastUpdateBar: {
     backgroundColor: '#1e1e2e',
     paddingVertical: 8,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  updateInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   lastUpdateText: {
     fontSize: 11,
     color: '#6b7280',
+  },
+  autoRefreshText: {
+    fontSize: 10,
+    color: '#4b5563',
   },
 });
