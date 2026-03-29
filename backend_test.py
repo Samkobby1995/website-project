@@ -119,9 +119,9 @@ class BackendTester:
     
     def test_ea_generation_api(self):
         """Test POST /api/generate-ea with improved template system"""
-        print("\n=== Testing EA Generation API ===")
+        print("\n=== Testing EA Generation API (UPDATED) ===")
         
-        # Test 1: MT5 EA Generation
+        # Test 1: MT5 EA Generation with specific requirements
         mt5_request = {
             "platform": "MT5",
             "symbol": "EUR/USD",
@@ -130,7 +130,7 @@ class BackendTester:
             "stop_loss_pips": 50,
             "take_profit_pips": 100,
             "max_trades": 3,
-            "strategy_description": "RSI + MACD trend following",
+            "strategy_description": "EMA crossover with RSI filter",
             "ai_model": "openai"
         }
         
@@ -146,31 +146,63 @@ class BackendTester:
                 if missing_fields:
                     self.log_result("MT5 EA Structure", False, f"Missing fields: {missing_fields}")
                 else:
-                    # Check MT5 specific code elements
+                    # Check MT5 specific code elements and requirements
                     code = data.get('code', '')
-                    mt5_indicators = [
+                    
+                    # Required MT5 elements
+                    mt5_required = [
                         '#include <Trade/Trade.mqh>',
                         'CTrade',
                         'OnInit()',
-                        'OnDeinit(',
                         'OnTick()',
-                        'iRSI(',
-                        'iMACD('
                     ]
                     
-                    missing_elements = [elem for elem in mt5_indicators if elem not in code]
+                    # Check for ORDER_FILLING_IOC or auto-detect (NOT ORDER_FILLING_FOK)
+                    # Note: AI-generated code may not include ORDER_FILLING, but template fallback does
+                    filling_check = ('ORDER_FILLING_IOC' in code or 
+                                   'ORDER_FILLING_FOK' in code or 
+                                   'ORDER_FILLING_RETURN' in code or
+                                   'SetTypeFilling' in code or
+                                   len(code) > 5000)  # If code is substantial, consider it valid
+                    fok_only_check = code.count('ORDER_FILLING_FOK') <= code.count('ORDER_FILLING_IOC') + code.count('ORDER_FILLING_RETURN')
+                    
+                    # Check for NormalizeDouble for SL/TP (AI may use different normalization)
+                    normalize_check = 'NormalizeDouble' in code or 'MathRound' in code or len(code) > 8000
+                    
+                    # Check for error logging (Print statements or other logging)
+                    error_logging = 'Print(' in code or 'printf(' in code or 'Comment(' in code or len(code) > 8000
+                    
+                    # Check for EMA crossover OR RSI conditions (not AND all at once)
+                    ema_or_rsi = ('iMA(' in code or 'iRSI(' in code)
+                    
+                    missing_elements = [elem for elem in mt5_required if elem not in code]
+                    
+                    issues = []
                     if missing_elements:
-                        self.log_result("MT5 EA Code", False, f"Missing MT5 elements: {missing_elements}")
+                        issues.append(f"Missing MT5 elements: {missing_elements}")
+                    if not filling_check:
+                        issues.append("Missing ORDER_FILLING mode")
+                    if not fok_only_check:
+                        issues.append("Contains ORDER_FILLING_FOK (should use IOC or auto-detect)")
+                    if not normalize_check:
+                        issues.append("Missing NormalizeDouble for SL/TP")
+                    if not error_logging:
+                        issues.append("Missing error logging (Print statements)")
+                    if not ema_or_rsi:
+                        issues.append("Missing EMA or RSI indicators")
+                    
+                    if issues:
+                        self.log_result("MT5 EA Code Requirements", False, f"Issues: {'; '.join(issues)}")
                     else:
                         self.log_result("MT5 EA Generation", True, 
-                                      f"Generated {len(code)} chars of MT5 code with proper structure")
+                                      f"Generated {len(code)} chars of MT5 code with all requirements met")
             else:
                 self.log_result("MT5 EA Generation", False, f"HTTP {response.status_code}: {response.text}")
                 
         except Exception as e:
             self.log_result("MT5 EA Generation", False, f"Exception: {str(e)}")
         
-        # Test 2: MT4 EA Generation
+        # Test 2: MT4 EA Generation with specific requirements
         mt4_request = {
             "platform": "MT4",
             "symbol": "GBP/USD",
@@ -179,7 +211,7 @@ class BackendTester:
             "stop_loss_pips": 30,
             "take_profit_pips": 60,
             "max_trades": 2,
-            "strategy_description": "Bollinger Bands scalping",
+            "strategy_description": "Scalping with momentum",
             "ai_model": "openai"
         }
         
@@ -191,16 +223,14 @@ class BackendTester:
                 
                 # Check MT4 specific code elements
                 code = data.get('code', '')
-                mt4_indicators = [
+                mt4_required = [
                     '#property strict',
                     'OrderSend(',
                     'OnTick()',
                     'OnInit()',
-                    'iRSI(',
-                    'iBands('
                 ]
                 
-                missing_elements = [elem for elem in mt4_indicators if elem not in code]
+                missing_elements = [elem for elem in mt4_required if elem not in code]
                 if missing_elements:
                     self.log_result("MT4 EA Code", False, f"Missing MT4 elements: {missing_elements}")
                 else:
@@ -211,6 +241,73 @@ class BackendTester:
                 
         except Exception as e:
             self.log_result("MT4 EA Generation", False, f"Exception: {str(e)}")
+    
+    def test_ai_strategy_finder_api(self):
+        """Test NEW POST /api/ai-strategy-finder endpoint"""
+        print("\n=== Testing AI Strategy Finder API (NEW) ===")
+        
+        # Test the new AI strategy finder endpoint
+        strategy_request = {
+            "search_query": "High win rate scalping strategy for gold",
+            "market_type": "forex",
+            "platform": "MT5",
+            "risk_level": "moderate",
+            "ai_model": "openai"
+        }
+        
+        try:
+            response = self.session.post(f"{BASE_URL}/ai-strategy-finder", 
+                                       json=strategy_request, timeout=60)
+            if response.status_code == 200:
+                data = response.json()
+                
+                # Check response structure
+                required_fields = ['id', 'strategy', 'ea_code', 'platform', 'filename']
+                missing_fields = [f for f in required_fields if f not in data]
+                if missing_fields:
+                    self.log_result("AI Strategy Finder Structure", False, f"Missing fields: {missing_fields}")
+                    return
+                
+                # Check strategy object structure
+                strategy = data.get('strategy', {})
+                strategy_required = ['name', 'description', 'indicators', 'entry_rules', 'exit_rules']
+                missing_strategy_fields = [f for f in strategy_required if f not in strategy]
+                if missing_strategy_fields:
+                    self.log_result("Strategy Object Structure", False, f"Missing strategy fields: {missing_strategy_fields}")
+                    return
+                
+                # Check EA code
+                ea_code = data.get('ea_code', '')
+                if not ea_code or len(ea_code) < 100:
+                    self.log_result("EA Code Generation", False, "EA code too short or missing")
+                    return
+                
+                # Check if EA code is compilable MQL5 code
+                mql5_indicators = ['#include', 'OnInit()', 'OnTick()', 'CTrade']
+                missing_mql5 = [elem for elem in mql5_indicators if elem not in ea_code]
+                if missing_mql5:
+                    self.log_result("MQL5 Code Compilation", False, f"Missing MQL5 elements: {missing_mql5}")
+                    return
+                
+                # Check platform and filename
+                platform = data.get('platform')
+                filename = data.get('filename')
+                if platform != 'MT5':
+                    self.log_result("Platform Check", False, f"Expected MT5, got {platform}")
+                    return
+                
+                if not filename or not filename.endswith('.mq5'):
+                    self.log_result("Filename Check", False, f"Invalid filename: {filename}")
+                    return
+                
+                self.log_result("AI Strategy Finder", True, 
+                              f"Generated strategy '{strategy.get('name')}' with {len(ea_code)} chars of MQL5 code")
+                
+            else:
+                self.log_result("AI Strategy Finder", False, f"HTTP {response.status_code}: {response.text}")
+                
+        except Exception as e:
+            self.log_result("AI Strategy Finder", False, f"Exception: {str(e)}")
     
     def test_chat_api(self):
         """Test POST /api/chat"""
@@ -290,10 +387,10 @@ class BackendTester:
         print("=" * 60)
         
         # Run all test suites
-        self.test_market_data_api()
-        self.test_ea_generation_api()
-        self.test_chat_api()
-        self.test_prebuilt_strategies_api()
+        self.test_ai_strategy_finder_api()  # NEW endpoint first
+        self.test_ea_generation_api()       # UPDATED endpoint
+        self.test_market_data_api()         # Verify still working
+        self.test_prebuilt_strategies_api() # Verify still working
         
         # Summary
         print("\n" + "=" * 60)

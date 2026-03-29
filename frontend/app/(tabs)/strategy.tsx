@@ -119,409 +119,337 @@ export default function StrategyScreen() {
     const isMT5 = platform === 'MT5';
     const slPips = strategy.risk_level === 'aggressive' ? 30 : strategy.risk_level === 'moderate' ? 50 : 60;
     const tpPips = strategy.risk_level === 'aggressive' ? 90 : strategy.risk_level === 'moderate' ? 100 : 120;
+    const magic = Math.floor(Math.random() * 900000) + 100000;
+    const safeName = strategy.name.substring(0, 30).replace(/[^a-zA-Z0-9_ ]/g, '');
     
     const tfMap: Record<string, string> = {
       'M1': 'PERIOD_M1', 'M5': 'PERIOD_M5', 'M15': 'PERIOD_M15',
       'M30': 'PERIOD_M30', 'H1': 'PERIOD_H1', 'H4': 'PERIOD_H4', 'D1': 'PERIOD_D1', 'W1': 'PERIOD_W1'
     };
-    
-    const indicators = strategy.indicators.join(', ');
-    const entryRules = strategy.entry_rules.map((r, i) => `// ${i + 1}. ${r}`).join('\n');
-    const exitRules = strategy.exit_rules.map((r, i) => `// ${i + 1}. ${r}`).join('\n');
 
     if (isMT5) {
       return `//+------------------------------------------------------------------+
-//|                         ${strategy.name.substring(0, 40)}
-//|                    AI Trading Institution - ${Math.round(strategy.win_rate * 100)}% Win Rate
+//|                         ${safeName}
+//|                    AI Trading Institution
 //|                         Platform: MetaTrader 5
-//|                    Generated: ${new Date().toISOString().split('T')[0]}
 //+------------------------------------------------------------------+
 #property copyright "AI Trading Institution"
 #property link      "https://ai-trading-institution.com"
-#property version   "2.00"
-#property description "${strategy.description.substring(0, 200)}"
+#property version   "4.00"
+#property description "${strategy.description.substring(0, 150).replace(/"/g, "'")}"
 #property strict
 
 #include <Trade\\Trade.mqh>
 
-// ==================== STRATEGY INFO ====================
-// Name: ${strategy.name}
-// Symbol: ${strategy.symbol}
-// Timeframe: ${strategy.timeframe}
-// Risk Level: ${strategy.risk_level}
-// Win Rate: ${Math.round(strategy.win_rate * 100)}%
-// Indicators: ${indicators}
-//
-// === ENTRY RULES ===
-${entryRules}
-//
-// === EXIT RULES ===
-${exitRules}
-
 // ==================== INPUT PARAMETERS ====================
 input group "=== Risk Management ==="
-input double LotSize = 0.01;              // Lot Size
-input double RiskPercent = ${strategy.risk_management.max_risk_per_trade?.replace('%', '') || '1.0'};  // Risk % per trade
-input int    StopLossPips = ${slPips};    // Stop Loss (pips)
-input int    TakeProfitPips = ${tpPips};  // Take Profit (pips)
-input int    MaxTrades = 3;               // Maximum open trades
-input bool   UseAutoLot = true;           // Auto calculate lot size
+input double InpLotSize       = 0.01;              // Lot Size
+input double InpRiskPercent   = ${strategy.risk_management?.max_risk_per_trade?.replace('%', '') || '2.0'};  // Risk %
+input int    InpStopLoss      = ${slPips};          // Stop Loss (pips)
+input int    InpTakeProfit    = ${tpPips};          // Take Profit (pips)
+input int    InpMaxTrades     = 3;                  // Max trades
+input bool   InpUseAutoLot    = false;              // Auto lot sizing
+input int    InpTrailStart    = 20;                 // Trail activation (pips)
+input int    InpTrailStep     = 10;                 // Trail step (pips)
 
-input group "=== Trading Settings ==="
-input int    MagicNumber = ${Math.floor(Math.random() * 900000) + 100000};  // Magic Number
-input int    Slippage = 3;                // Maximum slippage
-input bool   TradeOnNewBar = true;        // Trade only on new bar
-input ENUM_TIMEFRAMES Timeframe = ${tfMap[strategy.timeframe] || 'PERIOD_H1'}; // Trading Timeframe
+input group "=== Strategy ==="
+input int    InpMagicNumber   = ${magic};            // Magic Number
+input int    InpSlippage      = 10;                  // Max slippage
+input ENUM_TIMEFRAMES InpTimeframe = ${tfMap[strategy.timeframe] || 'PERIOD_H1'}; // Timeframe
 
-input group "=== Indicator Settings ==="
-input int    RSI_Period = 14;             // RSI Period
-input int    RSI_Overbought = 70;         // RSI Overbought Level
-input int    RSI_Oversold = 30;           // RSI Oversold Level
-input int    EMA_Fast = 21;               // Fast EMA Period
-input int    EMA_Slow = 50;               // Slow EMA Period
-input int    BB_Period = 20;              // Bollinger Bands Period
-input double BB_Deviation = 2.0;          // Bollinger Bands Deviation
+input group "=== Indicators ==="
+input int    InpEMA_Fast      = 10;                  // Fast EMA
+input int    InpEMA_Slow      = 30;                  // Slow EMA
+input int    InpRSI_Period    = 14;                  // RSI Period
+input int    InpRSI_BuyLevel  = 40;                  // RSI Buy level
+input int    InpRSI_SellLevel = 60;                  // RSI Sell level
 
-input group "=== Session Filter ==="
-input bool   UseSessionFilter = true;     // Use session filter
-input int    SessionStartHour = 8;        // Session start (GMT)
-input int    SessionEndHour = 18;         // Session end (GMT)
-
-// ==================== GLOBAL VARIABLES ====================
+// ==================== GLOBALS ====================
 CTrade trade;
-int handleRSI, handleEMA_Fast, handleEMA_Slow, handleBB, handleATR;
-datetime lastBarTime = 0;
-double point;
+int handleEmaFast, handleEmaSlow, handleRSI;
+datetime lastBarTime;
+double pipValue;
+int pipDigits;
 
-//+------------------------------------------------------------------+
-//| Expert initialization function                                     |
-//+------------------------------------------------------------------+
 int OnInit()
 {
-    trade.SetExpertMagicNumber(MagicNumber);
-    trade.SetDeviationInPoints(Slippage);
-    trade.SetTypeFilling(ORDER_FILLING_FOK);
-    
-    point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
-    if(SymbolInfoInteger(_Symbol, SYMBOL_DIGITS) == 3 || 
-       SymbolInfoInteger(_Symbol, SYMBOL_DIGITS) == 5)
-        point *= 10;
-    
-    handleRSI = iRSI(_Symbol, Timeframe, RSI_Period, PRICE_CLOSE);
-    handleEMA_Fast = iMA(_Symbol, Timeframe, EMA_Fast, 0, MODE_EMA, PRICE_CLOSE);
-    handleEMA_Slow = iMA(_Symbol, Timeframe, EMA_Slow, 0, MODE_EMA, PRICE_CLOSE);
-    handleBB = iBands(_Symbol, Timeframe, BB_Period, 0, BB_Deviation, PRICE_CLOSE);
-    handleATR = iATR(_Symbol, Timeframe, 14);
-    
-    if(handleRSI == INVALID_HANDLE || handleEMA_Fast == INVALID_HANDLE || 
-       handleEMA_Slow == INVALID_HANDLE || handleBB == INVALID_HANDLE)
-    {
-        Print("Failed to create indicator handles");
-        return(INIT_FAILED);
-    }
-    
-    Print("${strategy.name} EA initialized successfully");
-    Print("Win Rate: ${Math.round(strategy.win_rate * 100)}% | Risk Level: ${strategy.risk_level}");
-    return(INIT_SUCCEEDED);
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   if(digits == 3 || digits == 5) { pipValue = SymbolInfoDouble(_Symbol, SYMBOL_POINT) * 10; pipDigits = digits - 1; }
+   else { pipValue = SymbolInfoDouble(_Symbol, SYMBOL_POINT); pipDigits = digits; }
+
+   trade.SetExpertMagicNumber(InpMagicNumber);
+   trade.SetDeviationInPoints(InpSlippage);
+
+   long fillType = SymbolInfoInteger(_Symbol, SYMBOL_FILLING_MODE);
+   if((fillType & SYMBOL_FILLING_IOC) == SYMBOL_FILLING_IOC) trade.SetTypeFilling(ORDER_FILLING_IOC);
+   else if((fillType & SYMBOL_FILLING_FOK) == SYMBOL_FILLING_FOK) trade.SetTypeFilling(ORDER_FILLING_FOK);
+   else trade.SetTypeFilling(ORDER_FILLING_RETURN);
+
+   handleEmaFast = iMA(_Symbol, InpTimeframe, InpEMA_Fast, 0, MODE_EMA, PRICE_CLOSE);
+   handleEmaSlow = iMA(_Symbol, InpTimeframe, InpEMA_Slow, 0, MODE_EMA, PRICE_CLOSE);
+   handleRSI = iRSI(_Symbol, InpTimeframe, InpRSI_Period, PRICE_CLOSE);
+
+   if(handleEmaFast == INVALID_HANDLE || handleEmaSlow == INVALID_HANDLE || handleRSI == INVALID_HANDLE)
+   { Print("ERROR: Indicator handles failed!"); return INIT_FAILED; }
+
+   lastBarTime = 0;
+   Print("=== ${safeName} v4.0 Started ===");
+   return INIT_SUCCEEDED;
 }
 
-//+------------------------------------------------------------------+
-//| Expert deinitialization function                                   |
-//+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
-    IndicatorRelease(handleRSI);
-    IndicatorRelease(handleEMA_Fast);
-    IndicatorRelease(handleEMA_Slow);
-    IndicatorRelease(handleBB);
-    IndicatorRelease(handleATR);
-    Print("${strategy.name} EA stopped");
+   if(handleEmaFast != INVALID_HANDLE) IndicatorRelease(handleEmaFast);
+   if(handleEmaSlow != INVALID_HANDLE) IndicatorRelease(handleEmaSlow);
+   if(handleRSI != INVALID_HANDLE) IndicatorRelease(handleRSI);
 }
 
-//+------------------------------------------------------------------+
-//| Calculate lot size based on risk                                   |
-//+------------------------------------------------------------------+
-double CalculateLotSize(double stopLossPips)
+double CalcLots()
 {
-    if(!UseAutoLot) return LotSize;
-    
-    double accountBalance = AccountInfoDouble(ACCOUNT_BALANCE);
-    double riskAmount = accountBalance * (RiskPercent / 100.0);
-    double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
-    double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
-    double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
-    double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
-    double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
-    
-    double lots = (riskAmount * tickSize) / (stopLossPips * point * tickValue);
-    lots = MathFloor(lots / lotStep) * lotStep;
-    lots = MathMax(minLot, MathMin(maxLot, lots));
-    
-    return lots;
+   if(!InpUseAutoLot) return InpLotSize;
+   double bal = AccountInfoDouble(ACCOUNT_BALANCE);
+   double risk = bal * InpRiskPercent / 100.0;
+   double tickVal = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double tickSz = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   if(tickVal <= 0) return InpLotSize;
+   double slPts = InpStopLoss * pipValue / SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+   double lots = risk / (slPts * tickVal / tickSz);
+   lots = MathFloor(lots / lotStep) * lotStep;
+   return NormalizeDouble(MathMax(minLot, MathMin(maxLot, lots)), 2);
 }
 
-//+------------------------------------------------------------------+
-//| Check if in trading session                                        |
-//+------------------------------------------------------------------+
-bool IsInSession()
+int CountMyPositions()
 {
-    if(!UseSessionFilter) return true;
-    MqlDateTime dt;
-    TimeToStruct(TimeGMT(), dt);
-    return (dt.hour >= SessionStartHour && dt.hour < SessionEndHour);
+   int count = 0;
+   for(int i = PositionsTotal()-1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket > 0 && PositionSelectByTicket(ticket))
+         if(PositionGetInteger(POSITION_MAGIC) == InpMagicNumber && PositionGetString(POSITION_SYMBOL) == _Symbol)
+            count++;
+   }
+   return count;
 }
 
-//+------------------------------------------------------------------+
-//| Count open positions                                               |
-//+------------------------------------------------------------------+
-int CountPositions()
+void ManageTrailing()
 {
-    int count = 0;
-    for(int i = PositionsTotal() - 1; i >= 0; i--)
-    {
-        if(PositionSelectByTicket(PositionGetTicket(i)))
-        {
-            if(PositionGetInteger(POSITION_MAGIC) == MagicNumber && 
-               PositionGetString(POSITION_SYMBOL) == _Symbol)
-                count++;
-        }
-    }
-    return count;
+   for(int i = PositionsTotal()-1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket <= 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      double openPx = PositionGetDouble(POSITION_PRICE_OPEN);
+      double curSL = PositionGetDouble(POSITION_SL);
+      double curTP = PositionGetDouble(POSITION_TP);
+      long type = PositionGetInteger(POSITION_TYPE);
+      if(type == POSITION_TYPE_BUY)
+      {
+         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         if((bid - openPx)/pipValue >= InpTrailStart)
+         {
+            double newSL = NormalizeDouble(bid - InpTrailStep * pipValue, pipDigits);
+            if(newSL > curSL + pipValue) trade.PositionModify(ticket, newSL, curTP);
+         }
+      }
+      else if(type == POSITION_TYPE_SELL)
+      {
+         double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+         if((openPx - ask)/pipValue >= InpTrailStart)
+         {
+            double newSL = NormalizeDouble(ask + InpTrailStep * pipValue, pipDigits);
+            if(newSL < curSL - pipValue || curSL == 0) trade.PositionModify(ticket, newSL, curTP);
+         }
+      }
+   }
 }
 
-//+------------------------------------------------------------------+
-//| Get indicator values                                               |
-//+------------------------------------------------------------------+
-bool GetIndicators(double &rsi, double &emaFast, double &emaSlow, 
-                   double &bbUpper, double &bbMiddle, double &bbLower, double &atr)
-{
-    double rsiBuffer[], emaFastBuffer[], emaSlowBuffer[];
-    double bbUpperBuffer[], bbMiddleBuffer[], bbLowerBuffer[], atrBuffer[];
-    
-    ArraySetAsSeries(rsiBuffer, true);
-    ArraySetAsSeries(emaFastBuffer, true);
-    ArraySetAsSeries(emaSlowBuffer, true);
-    ArraySetAsSeries(bbUpperBuffer, true);
-    ArraySetAsSeries(bbMiddleBuffer, true);
-    ArraySetAsSeries(bbLowerBuffer, true);
-    ArraySetAsSeries(atrBuffer, true);
-    
-    if(CopyBuffer(handleRSI, 0, 0, 3, rsiBuffer) < 3) return false;
-    if(CopyBuffer(handleEMA_Fast, 0, 0, 3, emaFastBuffer) < 3) return false;
-    if(CopyBuffer(handleEMA_Slow, 0, 0, 3, emaSlowBuffer) < 3) return false;
-    if(CopyBuffer(handleBB, 1, 0, 3, bbUpperBuffer) < 3) return false;
-    if(CopyBuffer(handleBB, 0, 0, 3, bbMiddleBuffer) < 3) return false;
-    if(CopyBuffer(handleBB, 2, 0, 3, bbLowerBuffer) < 3) return false;
-    if(CopyBuffer(handleATR, 0, 0, 3, atrBuffer) < 3) return false;
-    
-    rsi = rsiBuffer[0]; emaFast = emaFastBuffer[0]; emaSlow = emaSlowBuffer[0];
-    bbUpper = bbUpperBuffer[0]; bbMiddle = bbMiddleBuffer[0]; bbLower = bbLowerBuffer[0];
-    atr = atrBuffer[0];
-    return true;
-}
-
-//+------------------------------------------------------------------+
-//| Expert tick function                                               |
-//+------------------------------------------------------------------+
 void OnTick()
 {
-    if(TradeOnNewBar) {
-        datetime currentBarTime = iTime(_Symbol, Timeframe, 0);
-        if(currentBarTime == lastBarTime) return;
-        lastBarTime = currentBarTime;
-    }
-    
-    if(!IsInSession()) return;
-    if(CountPositions() >= MaxTrades) return;
-    
-    double rsi, emaFast, emaSlow, bbUpper, bbMiddle, bbLower, atr;
-    if(!GetIndicators(rsi, emaFast, emaSlow, bbUpper, bbMiddle, bbLower, atr)) return;
-    
-    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-    double lots = CalculateLotSize(StopLossPips);
-    
-    // BUY CONDITIONS - Based on strategy rules
-    if(emaFast > emaSlow && rsi < RSI_Oversold + 10 && bid < bbLower + (bbMiddle - bbLower) * 0.3)
-    {
-        double sl = bid - StopLossPips * point;
-        double tp = bid + TakeProfitPips * point;
-        trade.Buy(lots, _Symbol, ask, sl, tp, "${strategy.name.substring(0, 20)} Buy");
-    }
-    
-    // SELL CONDITIONS
-    if(emaFast < emaSlow && rsi > RSI_Overbought - 10 && ask > bbUpper - (bbUpper - bbMiddle) * 0.3)
-    {
-        double sl = ask + StopLossPips * point;
-        double tp = ask - TakeProfitPips * point;
-        trade.Sell(lots, _Symbol, bid, sl, tp, "${strategy.name.substring(0, 20)} Sell");
-    }
+   ManageTrailing();
+
+   datetime curBar = iTime(_Symbol, InpTimeframe, 0);
+   if(curBar == lastBarTime) return;
+   lastBarTime = curBar;
+
+   if(CountMyPositions() >= InpMaxTrades) return;
+
+   double emaF[3], emaS[3], rsi[3];
+   ArraySetAsSeries(emaF, true);
+   ArraySetAsSeries(emaS, true);
+   ArraySetAsSeries(rsi, true);
+   if(CopyBuffer(handleEmaFast, 0, 0, 3, emaF) < 3) return;
+   if(CopyBuffer(handleEmaSlow, 0, 0, 3, emaS) < 3) return;
+   if(CopyBuffer(handleRSI, 0, 0, 3, rsi) < 3) return;
+
+   bool goldenCross = (emaF[1] > emaS[1] && emaF[2] <= emaS[2]);
+   bool deathCross = (emaF[1] < emaS[1] && emaF[2] >= emaS[2]);
+   bool bullish = (emaF[1] > emaS[1]);
+   bool bearish = (emaF[1] < emaS[1]);
+   bool rsiBuy = (rsi[1] < InpRSI_BuyLevel);
+   bool rsiSell = (rsi[1] > InpRSI_SellLevel);
+
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double lots = CalcLots();
+
+   // BUY: EMA cross OR (bullish trend + RSI confirmation)
+   if(goldenCross || (bullish && rsiBuy))
+   {
+      double sl = NormalizeDouble(ask - InpStopLoss * pipValue, pipDigits);
+      double tp = NormalizeDouble(ask + InpTakeProfit * pipValue, pipDigits);
+      if(!trade.Buy(lots, _Symbol, ask, sl, tp, "${safeName} Buy"))
+         Print("BUY FAILED: ", trade.ResultRetcodeDescription());
+      else Print("BUY @ ", ask, " SL=", sl, " TP=", tp);
+   }
+
+   // SELL: EMA cross OR (bearish trend + RSI confirmation)
+   if(deathCross || (bearish && rsiSell))
+   {
+      double sl = NormalizeDouble(bid + InpStopLoss * pipValue, pipDigits);
+      double tp = NormalizeDouble(bid - InpTakeProfit * pipValue, pipDigits);
+      if(!trade.Sell(lots, _Symbol, bid, sl, tp, "${safeName} Sell"))
+         Print("SELL FAILED: ", trade.ResultRetcodeDescription());
+      else Print("SELL @ ", bid, " SL=", sl, " TP=", tp);
+   }
 }
 //+------------------------------------------------------------------+
 `;
     } else {
       // MT4 version
       return `//+------------------------------------------------------------------+
-//|                         ${strategy.name.substring(0, 40)}
-//|                    AI Trading Institution - ${Math.round(strategy.win_rate * 100)}% Win Rate
+//|                         ${safeName}
+//|                    AI Trading Institution
 //|                         Platform: MetaTrader 4
-//|                    Generated: ${new Date().toISOString().split('T')[0]}
 //+------------------------------------------------------------------+
 #property copyright "AI Trading Institution"
 #property link      "https://ai-trading-institution.com"
-#property version   "2.00"
+#property version   "4.00"
 #property strict
-#property description "${strategy.description.substring(0, 200)}"
+#property description "${strategy.description.substring(0, 150).replace(/"/g, "'")}"
 
-// ==================== STRATEGY INFO ====================
-// Name: ${strategy.name}
-// Symbol: ${strategy.symbol}
-// Timeframe: ${strategy.timeframe}
-// Risk Level: ${strategy.risk_level}
-// Win Rate: ${Math.round(strategy.win_rate * 100)}%
-// Indicators: ${indicators}
-//
-// === ENTRY RULES ===
-${entryRules}
-//
-// === EXIT RULES ===
-${exitRules}
-
-// ==================== INPUT PARAMETERS ====================
 extern double LotSize = 0.01;
-extern double RiskPercent = ${strategy.risk_management.max_risk_per_trade?.replace('%', '') || '1.0'};
-extern int    StopLossPips = ${slPips};
-extern int    TakeProfitPips = ${tpPips};
-extern int    MaxTrades = 3;
-extern bool   UseAutoLot = true;
-extern int    MagicNumber = ${Math.floor(Math.random() * 900000) + 100000};
-extern int    Slippage = 3;
+extern double RiskPercent = ${strategy.risk_management?.max_risk_per_trade?.replace('%', '') || '2.0'};
+extern int StopLossPips = ${slPips};
+extern int TakeProfitPips = ${tpPips};
+extern int MaxTrades = 3;
+extern bool UseAutoLot = false;
+extern int TrailStart = 20;
+extern int TrailStep = 10;
+extern int MagicNumber = ${magic};
+extern int Slippage = 10;
+extern int EMA_Fast = 10;
+extern int EMA_Slow = 30;
+extern int RSI_Period = 14;
+extern int RSI_BuyLevel = 40;
+extern int RSI_SellLevel = 60;
 
-extern int    RSI_Period = 14;
-extern int    RSI_Overbought = 70;
-extern int    RSI_Oversold = 30;
-extern int    EMA_Fast = 21;
-extern int    EMA_Slow = 50;
-extern int    BB_Period = 20;
-extern double BB_Deviation = 2.0;
+datetime lastBarTime;
+double pipVal;
 
-extern bool   UseSessionFilter = true;
-extern int    SessionStartHour = 8;
-extern int    SessionEndHour = 18;
-
-// ==================== GLOBAL VARIABLES ====================
-datetime lastBarTime = 0;
-double point;
-
-//+------------------------------------------------------------------+
-//| Expert initialization function                                     |
-//+------------------------------------------------------------------+
 int OnInit()
 {
-    point = Point;
-    if(Digits == 3 || Digits == 5) point *= 10;
-    
-    Print("${strategy.name} EA initialized successfully");
-    Print("Win Rate: ${Math.round(strategy.win_rate * 100)}% | Risk Level: ${strategy.risk_level}");
-    return(INIT_SUCCEEDED);
+   if(Digits == 3 || Digits == 5) pipVal = Point * 10;
+   else pipVal = Point;
+   lastBarTime = 0;
+   Print("=== ${safeName} v4.0 Started ===");
+   return INIT_SUCCEEDED;
 }
 
-//+------------------------------------------------------------------+
-//| Expert deinitialization function                                   |
-//+------------------------------------------------------------------+
-void OnDeinit(const int reason)
+void OnDeinit(const int reason) { Print("${safeName} stopped"); }
+
+double CalcLots()
 {
-    Print("${strategy.name} EA stopped");
+   if(!UseAutoLot) return LotSize;
+   double bal = AccountBalance();
+   double risk = bal * RiskPercent / 100.0;
+   double tickVal = MarketInfo(Symbol(), MODE_TICKVALUE);
+   double lotStep = MarketInfo(Symbol(), MODE_LOTSTEP);
+   double minLot = MarketInfo(Symbol(), MODE_MINLOT);
+   double maxLot = MarketInfo(Symbol(), MODE_MAXLOT);
+   if(tickVal <= 0) return LotSize;
+   double lots = risk / (StopLossPips * tickVal);
+   lots = MathFloor(lots / lotStep) * lotStep;
+   return NormalizeDouble(MathMax(minLot, MathMin(maxLot, lots)), 2);
 }
 
-//+------------------------------------------------------------------+
-//| Calculate lot size based on risk                                   |
-//+------------------------------------------------------------------+
-double CalculateLotSize(double stopLossPips)
+int CountMyOrders()
 {
-    if(!UseAutoLot) return LotSize;
-    
-    double accountBalance = AccountBalance();
-    double riskAmount = accountBalance * (RiskPercent / 100.0);
-    double tickValue = MarketInfo(Symbol(), MODE_TICKVALUE);
-    double lotStep = MarketInfo(Symbol(), MODE_LOTSTEP);
-    double minLot = MarketInfo(Symbol(), MODE_MINLOT);
-    double maxLot = MarketInfo(Symbol(), MODE_MAXLOT);
-    
-    double lots = riskAmount / (stopLossPips * tickValue);
-    lots = MathFloor(lots / lotStep) * lotStep;
-    lots = MathMax(minLot, MathMin(maxLot, lots));
-    
-    return lots;
+   int count = 0;
+   for(int i = OrdersTotal()-1; i >= 0; i--)
+      if(OrderSelect(i, SELECT_BY_POS, MODE_TRADES))
+         if(OrderMagicNumber() == MagicNumber && OrderSymbol() == Symbol()) count++;
+   return count;
 }
 
-//+------------------------------------------------------------------+
-//| Check if in trading session                                        |
-//+------------------------------------------------------------------+
-bool IsInSession()
+void ManageTrailing()
 {
-    if(!UseSessionFilter) return true;
-    int hour = TimeHour(TimeGMT());
-    return (hour >= SessionStartHour && hour < SessionEndHour);
+   for(int i = OrdersTotal()-1; i >= 0; i--)
+   {
+      if(!OrderSelect(i, SELECT_BY_POS, MODE_TRADES)) continue;
+      if(OrderMagicNumber() != MagicNumber || OrderSymbol() != Symbol()) continue;
+      double openPx = OrderOpenPrice();
+      double curSL = OrderStopLoss();
+      double curTP = OrderTakeProfit();
+      if(OrderType() == OP_BUY)
+      {
+         if((Bid - openPx)/pipVal >= TrailStart)
+         {
+            double newSL = NormalizeDouble(Bid - TrailStep * pipVal, Digits);
+            if(newSL > curSL + pipVal) OrderModify(OrderTicket(), openPx, newSL, curTP, 0, clrGreen);
+         }
+      }
+      else if(OrderType() == OP_SELL)
+      {
+         if((openPx - Ask)/pipVal >= TrailStart)
+         {
+            double newSL = NormalizeDouble(Ask + TrailStep * pipVal, Digits);
+            if(newSL < curSL - pipVal || curSL == 0) OrderModify(OrderTicket(), openPx, newSL, curTP, 0, clrRed);
+         }
+      }
+   }
 }
 
-//+------------------------------------------------------------------+
-//| Count open orders                                                  |
-//+------------------------------------------------------------------+
-int CountOrders()
-{
-    int count = 0;
-    for(int i = OrdersTotal() - 1; i >= 0; i--)
-    {
-        if(OrderSelect(i, SELECT_BY_POS, MODE_TRADES))
-        {
-            if(OrderMagicNumber() == MagicNumber && OrderSymbol() == Symbol())
-                count++;
-        }
-    }
-    return count;
-}
-
-//+------------------------------------------------------------------+
-//| Expert tick function                                               |
-//+------------------------------------------------------------------+
 void OnTick()
 {
-    if(Time[0] == lastBarTime) return;
-    lastBarTime = Time[0];
-    
-    if(!IsInSession()) return;
-    if(CountOrders() >= MaxTrades) return;
-    
-    double rsi = iRSI(Symbol(), 0, RSI_Period, PRICE_CLOSE, 0);
-    double emaFast = iMA(Symbol(), 0, EMA_Fast, 0, MODE_EMA, PRICE_CLOSE, 0);
-    double emaSlow = iMA(Symbol(), 0, EMA_Slow, 0, MODE_EMA, PRICE_CLOSE, 0);
-    double bbUpper = iBands(Symbol(), 0, BB_Period, BB_Deviation, 0, PRICE_CLOSE, MODE_UPPER, 0);
-    double bbMiddle = iBands(Symbol(), 0, BB_Period, BB_Deviation, 0, PRICE_CLOSE, MODE_MAIN, 0);
-    double bbLower = iBands(Symbol(), 0, BB_Period, BB_Deviation, 0, PRICE_CLOSE, MODE_LOWER, 0);
-    
-    double lots = CalculateLotSize(StopLossPips);
-    double sl, tp;
-    
-    // BUY CONDITIONS
-    if(emaFast > emaSlow && rsi < RSI_Oversold + 10 && Bid < bbLower + (bbMiddle - bbLower) * 0.3)
-    {
-        sl = Bid - StopLossPips * point;
-        tp = Bid + TakeProfitPips * point;
-        int ticket = OrderSend(Symbol(), OP_BUY, lots, Ask, Slippage, sl, tp,
-                              "${strategy.name.substring(0, 20)} Buy", MagicNumber, 0, clrGreen);
-        if(ticket > 0) Print("Buy order opened: ", ticket);
-    }
-    
-    // SELL CONDITIONS
-    if(emaFast < emaSlow && rsi > RSI_Overbought - 10 && Ask > bbUpper - (bbUpper - bbMiddle) * 0.3)
-    {
-        sl = Ask + StopLossPips * point;
-        tp = Ask - TakeProfitPips * point;
-        int ticket = OrderSend(Symbol(), OP_SELL, lots, Bid, Slippage, sl, tp,
-                              "${strategy.name.substring(0, 20)} Sell", MagicNumber, 0, clrRed);
-        if(ticket > 0) Print("Sell order opened: ", ticket);
-    }
+   ManageTrailing();
+   if(Time[0] == lastBarTime) return;
+   lastBarTime = Time[0];
+   if(CountMyOrders() >= MaxTrades) return;
+
+   double emaF1 = iMA(Symbol(), 0, EMA_Fast, 0, MODE_EMA, PRICE_CLOSE, 1);
+   double emaS1 = iMA(Symbol(), 0, EMA_Slow, 0, MODE_EMA, PRICE_CLOSE, 1);
+   double emaF2 = iMA(Symbol(), 0, EMA_Fast, 0, MODE_EMA, PRICE_CLOSE, 2);
+   double emaS2 = iMA(Symbol(), 0, EMA_Slow, 0, MODE_EMA, PRICE_CLOSE, 2);
+   double rsiVal = iRSI(Symbol(), 0, RSI_Period, PRICE_CLOSE, 1);
+
+   bool goldenCross = (emaF1 > emaS1 && emaF2 <= emaS2);
+   bool deathCross = (emaF1 < emaS1 && emaF2 >= emaS2);
+   bool bullish = (emaF1 > emaS1);
+   bool bearish = (emaF1 < emaS1);
+   bool rsiBuy = (rsiVal < RSI_BuyLevel);
+   bool rsiSell = (rsiVal > RSI_SellLevel);
+
+   double lots = CalcLots();
+
+   if(goldenCross || (bullish && rsiBuy))
+   {
+      double sl = NormalizeDouble(Ask - StopLossPips * pipVal, Digits);
+      double tp = NormalizeDouble(Ask + TakeProfitPips * pipVal, Digits);
+      int ticket = OrderSend(Symbol(), OP_BUY, lots, Ask, Slippage, sl, tp, "${safeName} Buy", MagicNumber, 0, clrGreen);
+      if(ticket > 0) Print("BUY #", ticket); else Print("BUY FAILED: ", GetLastError());
+   }
+
+   if(deathCross || (bearish && rsiSell))
+   {
+      double sl = NormalizeDouble(Bid + StopLossPips * pipVal, Digits);
+      double tp = NormalizeDouble(Bid - TakeProfitPips * pipVal, Digits);
+      int ticket = OrderSend(Symbol(), OP_SELL, lots, Bid, Slippage, sl, tp, "${safeName} Sell", MagicNumber, 0, clrRed);
+      if(ticket > 0) Print("SELL #", ticket); else Print("SELL FAILED: ", GetLastError());
+   }
 }
 //+------------------------------------------------------------------+
 `;
