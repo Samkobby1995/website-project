@@ -1,0 +1,26 @@
+<analysis>.mq4.mq5expo-file-systemexpo-sharing.mq4.mq5strategy.tsxchat.tsx/strategy/chatstrategy.tsxchat.tsxmcp_screenshot_tool/strategy/chat/app/frontend/app/(tabs)/chat.tsxstrategy.tsx.mq4.mq5server.pystrategies.py.mq4.mq5expo-file-systemexpo-sharingreact-native-webviewtext
+/app
+├── backend/
+│   ├── .env (Mongo and Emergent LLM keys)
+│   ├── server.py (FastAPI, LLM routes, file generation)
+│   ├── strategies.py (Pre-built strategy definitions)
+│   └── requirements.txt
+├── frontend/
+│   ├── app/
+│   │   ├── (tabs)/
+│   │   │   ├── _layout.tsx
+│   │   │   ├── index.tsx (Home / Dashboard)
+│   │   │   ├── strategy.tsx (Custom Strategy Generator)
+│   │   │   ├── ea-bot.tsx (Custom EA Code Generator)
+│   │   │   ├── pro-ea.tsx (Pre-built strategies list)
+│   │   │   ├── charts.tsx (TradingView Webview)
+│   │   │   ├── calendar.tsx
+│   │   │   └── chat.tsx (AI Assistant)
+│   │   └── index.tsx
+│   ├── src/
+│   │   ├── components/
+│   │   ├── services/api.ts
+│   │   ├── stores/appStore.ts (Zustand)
+│   │   └── types/index.ts
+│   └── package.json
+emergentintegrationsexpo-file-systemexpo-sharingreact-native-webviewmessagesstrategiesea_botsexpo-file-systemexpo-sharingexpo-clipboardreact-native-webview/app/frontend/app/(tabs)/chat.tsx/app/frontend/app/(tabs)/strategy.tsx/app/frontend/app/(tabs)/pro-ea.tsx/app/backend/strategies.py/app/backend/server.pyserver.pyGET /api/market-dataGET /api/economic-calendarPOST /api/chatPOST /api/generate-strategyPOST /api/generate-eaGET /api/strategiesGET /api/prebuilt-ea/{strategy_id}/{platform}.mq4.mq5expo-file-systemexpo-sharing/app/test_result.mdGET /api/market-dataGET /api/economic-calendarchat.tsx</analysis>

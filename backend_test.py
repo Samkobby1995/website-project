@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Dict, Any
 
 # Backend configuration
-BASE_URL = "https://algo-trader-pro-16.preview.emergentagent.com/api"
+BASE_URL = "https://elite-trader-bot.preview.emergentagent.com/api"
 TIMEOUT = 30
 
 class APITester:
@@ -113,11 +113,34 @@ class APITester:
                     required_fields = ["title", "country", "date", "time", "impact"]
                     if all(field in sample_event for field in required_fields):
                         self.log_result("Economic Calendar", True, response)
-                        return True
-            self.log_result("Economic Calendar", False, response, "Invalid response format")
-            return False
+                    else:
+                        self.log_result("Economic Calendar", False, response, "Missing required fields")
+                        return False
+                else:
+                    self.log_result("Economic Calendar", False, response, "Invalid response format")
+                    return False
+            else:
+                self.log_result("Economic Calendar", False, response)
+                return False
         except Exception as e:
             self.log_result("Economic Calendar", False, None, str(e))
+            return False
+        
+        # Test economic calendar with impact filter
+        try:
+            response = self.session.get(f"{self.base_url}/economic-calendar?impact=high", timeout=TIMEOUT)
+            if response.status_code == 200:
+                data = response.json()
+                if "events" in data and len(data["events"]) > 0:
+                    # Verify all events have high impact
+                    high_impact_events = [event for event in data["events"] if event.get("impact") == "high"]
+                    if len(high_impact_events) == len(data["events"]):
+                        self.log_result("Economic Calendar - High Impact Filter", True, response)
+                        return True
+            self.log_result("Economic Calendar - High Impact Filter", False, response)
+            return False
+        except Exception as e:
+            self.log_result("Economic Calendar - High Impact Filter", False, None, str(e))
             return False
     
     def test_ai_strategy_generation(self):
@@ -245,6 +268,59 @@ class APITester:
             self.log_result("Get EA Bots", False, None, str(e))
             return False
     
+    def test_prebuilt_strategies(self):
+        """Test Get Prebuilt Strategies endpoint"""
+        try:
+            response = self.session.get(f"{self.base_url}/prebuilt-strategies", timeout=TIMEOUT)
+            if response.status_code == 200:
+                data = response.json()
+                if "strategies" in data and isinstance(data["strategies"], list) and len(data["strategies"]) > 0:
+                    # Check required fields in strategies
+                    sample_strategy = data["strategies"][0]
+                    required_fields = ["id", "name", "category", "win_rate", "description"]
+                    if all(field in sample_strategy for field in required_fields):
+                        self.log_result("Get Prebuilt Strategies", True, response)
+                        return True
+            self.log_result("Get Prebuilt Strategies", False, response, "Invalid response format")
+            return False
+        except Exception as e:
+            self.log_result("Get Prebuilt Strategies", False, None, str(e))
+            return False
+    
+    def test_ea_categories(self):
+        """Test Get EA Categories endpoint"""
+        try:
+            response = self.session.get(f"{self.base_url}/prebuilt-ea/categories", timeout=TIMEOUT)
+            if response.status_code == 200:
+                data = response.json()
+                if "categories" in data and isinstance(data["categories"], list) and len(data["categories"]) > 0:
+                    # Check required fields in categories
+                    sample_category = data["categories"][0]
+                    required_fields = ["id", "name", "description"]
+                    if all(field in sample_category for field in required_fields):
+                        self.log_result("Get EA Categories", True, response)
+                        return True
+            self.log_result("Get EA Categories", False, response, "Invalid response format")
+            return False
+        except Exception as e:
+            self.log_result("Get EA Categories", False, None, str(e))
+            return False
+    
+    def test_delete_strategy_404(self):
+        """Test Delete Strategy with non-existent ID (should return 404)"""
+        try:
+            non_existent_id = "non-existent-strategy-id-12345"
+            response = self.session.delete(f"{self.base_url}/strategies/{non_existent_id}", timeout=TIMEOUT)
+            if response.status_code == 404:
+                self.log_result("Delete Strategy - 404 Test", True, response)
+                return True
+            else:
+                self.log_result("Delete Strategy - 404 Test", False, response, f"Expected 404, got {response.status_code}")
+                return False
+        except Exception as e:
+            self.log_result("Delete Strategy - 404 Test", False, None, str(e))
+            return False
+    
     def run_all_tests(self):
         """Run comprehensive test suite"""
         print("🚀 Starting AI Trading Institution Backend API Tests")
@@ -258,6 +334,9 @@ class APITester:
         self.test_economic_calendar_endpoint()
         self.test_get_strategies()
         self.test_get_ea_bots()
+        self.test_prebuilt_strategies()
+        self.test_ea_categories()
+        self.test_delete_strategy_404()
         
         # AI Integration tests (these take longer)
         print("\n🤖 AI Integration Tests:")
