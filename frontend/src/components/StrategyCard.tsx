@@ -27,7 +27,7 @@ export const StrategyCard: React.FC<StrategyCardProps> = ({ strategy, onPress, o
   };
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
+    <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleSection}>
           <Text style={styles.name} numberOfLines={1}>{strategy.name}</Text>
@@ -82,7 +82,7 @@ export const StrategyCard: React.FC<StrategyCardProps> = ({ strategy, onPress, o
         </View>
         <Ionicons name="chevron-forward" size={20} color="#6b7280" />
       </View>
-    </TouchableOpacity>
+    </View>
   );
 };
 
