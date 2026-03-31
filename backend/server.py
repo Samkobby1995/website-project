@@ -1323,6 +1323,69 @@ async def generate_auto_trader(request: AutoTraderRequest):
 # Include the router in the main app
 app.include_router(api_router)
 
+# Lesson Generation Endpoint
+class LessonRequest(BaseModel):
+    topic: str
+    topics: List[str] = []
+    level: str = "Beginner"
+    category: str = "fundamentals"
+
+@api_router.post("/generate-lesson")
+async def generate_lesson(request: LessonRequest):
+    """Generate AI-powered trading lessons"""
+    try:
+        topics_str = ", ".join(request.topics) if request.topics else request.topic
+        
+        prompt = f"""You are the world's best trading teacher. Create a comprehensive, easy-to-understand lesson about "{request.topic}".
+
+Level: {request.level}
+Category: {request.category}
+Key Topics to Cover: {topics_str}
+
+Requirements:
+1. Start with an engaging overview
+2. Break down each concept simply with examples
+3. Include practical trading tips and rules
+4. Add real-world examples traders can relate to
+5. Include a homework/practice section
+6. Use emojis to make it engaging
+7. Include specific price levels, percentages, and numbers
+8. Make it actionable - readers should be able to apply it immediately
+
+Format the lesson with clear headers, bullet points, and emoji icons.
+Make it feel like advice from a successful trading mentor who genuinely wants the reader to succeed."""
+
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"lesson-{uuid.uuid4()}",
+            system_message="You are an elite trading educator who has helped thousands of traders become profitable. You explain complex concepts simply and always give actionable advice.",
+        )
+        chat.with_model("openai", "gpt-5.2")
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
+        
+        return {"content": response, "topic": request.topic, "level": request.level}
+    except Exception as e:
+        logger.error(f"Lesson generation error: {e}")
+        # Return fallback content
+        return {
+            "content": f"""📚 {request.topic.upper()}
+
+🎯 Key Topics:
+{chr(10).join(['• ' + t for t in request.topics])}
+
+📊 Level: {request.level}
+
+This lesson covers essential concepts that every trader must master. Study carefully and practice on a demo account before going live.
+
+💡 Remember: Success in trading comes from consistent application of proven principles, proper risk management, and emotional discipline.
+
+✅ Your homework: Open a chart and identify 3 examples of the concepts discussed in this lesson.""",
+            "topic": request.topic,
+            "level": request.level
+        }
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
