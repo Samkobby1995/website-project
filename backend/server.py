@@ -1320,9 +1320,6 @@ async def generate_auto_trader(request: AutoTraderRequest):
         ]
     }
 
-# Include the router in the main app
-app.include_router(api_router)
-
 # Lesson Generation Endpoint
 class LessonRequest(BaseModel):
     topic: str
@@ -1368,7 +1365,6 @@ Make it feel like advice from a successful trading mentor who genuinely wants th
         return {"content": response, "topic": request.topic, "level": request.level}
     except Exception as e:
         logger.error(f"Lesson generation error: {e}")
-        # Return fallback content
         return {
             "content": f"""📚 {request.topic.upper()}
 
@@ -1386,7 +1382,8 @@ This lesson covers essential concepts that every trader must master. Study caref
             "level": request.level
         }
 
-app.add_middleware(
+# Include the router in the main app
+app.include_router(api_router)
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=["*"],
