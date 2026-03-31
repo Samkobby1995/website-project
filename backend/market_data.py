@@ -4,6 +4,7 @@ Implements caching to avoid excessive API calls.
 Falls back to last known data or mock data if fetch fails.
 """
 import yfinance as yf
+import pandas as pd
 import asyncio
 import time
 import logging
@@ -90,12 +91,13 @@ SYMBOL_NAMES = {
 
 
 def _fetch_yfinance_data(tickers: List[str]) -> Dict:
-    """Synchronous function to fetch data from yfinance"""
+    """Synchronous function to fetch REAL-TIME data from yfinance"""
     try:
+        # Use 1-minute intervals for the most recent prices
         data = yf.download(
             tickers=tickers,
-            period="2d",
-            interval="1d",
+            period="1d",
+            interval="1m",  # Changed to 1-minute intervals for real-time prices
             group_by="ticker",
             progress=False,
             threads=True,
@@ -107,35 +109,51 @@ def _fetch_yfinance_data(tickers: List[str]) -> Dict:
 
 
 def _parse_ticker_data(data, ticker: str, display_symbol: str, market_type: str) -> Optional[dict]:
-    """Parse yfinance data for a single ticker"""
+    """Parse yfinance data for a single ticker - handles both 1m and daily intervals"""
+    import math
     try:
-        if data is None:
+        if data is None or data.empty:
             return None
 
-        # Handle single vs multi-ticker data
-        if len([t for t in [ticker] if t]) == 1 and hasattr(data, 'columns'):
-            # Single ticker - columns are directly accessible
-            if 'Close' in data.columns:
-                df = data
+        # Check if data has MultiIndex columns (multiple tickers)
+        if isinstance(data.columns, pd.MultiIndex):
+            # Get level values - ticker is in level 0 for multi-ticker downloads
+            level0_values = data.columns.get_level_values(0).unique().tolist()
+            
+            if ticker in level0_values:
+                # Ticker is in level 0 - access as data[ticker]['Close']
+                df = data[ticker]
+                if df.empty:
+                    return None
+                current_close = float(df['Close'].iloc[-1])
+                prev_close = float(df['Close'].iloc[-2]) if len(df) > 1 else current_close
+                high = float(df['High'].iloc[-1])
+                low = float(df['Low'].iloc[-1])
+                volume = float(df['Volume'].iloc[-1]) if 'Volume' in df.columns else 0
             else:
                 return None
         else:
-            # Multi-ticker - need to index by ticker
-            if ticker in data.columns.get_level_values(0):
-                df = data[ticker]
-            else:
+            # Single ticker - columns are flat
+            if 'Close' not in data.columns:
                 return None
-
-        if df.empty or len(df) < 1:
+            current_close = float(data['Close'].iloc[-1])
+            prev_close = float(data['Close'].iloc[-2]) if len(data) > 1 else current_close
+            high = float(data['High'].iloc[-1]) if 'High' in data.columns else current_close
+            low = float(data['Low'].iloc[-1]) if 'Low' in data.columns else current_close
+            volume = float(data['Volume'].iloc[-1]) if 'Volume' in data.columns else 0
+        
+        # Check for NaN or Inf values
+        if math.isnan(current_close) or math.isinf(current_close):
             return None
-
-        # Get latest and previous close
-        current_close = float(df['Close'].iloc[-1])
-        prev_close = float(df['Close'].iloc[-2]) if len(df) > 1 else current_close
-        high = float(df['High'].iloc[-1])
-        low = float(df['Low'].iloc[-1])
-        volume = df['Volume'].iloc[-1] if 'Volume' in df.columns else 0
-
+        if math.isnan(prev_close) or math.isinf(prev_close):
+            prev_close = current_close
+        if math.isnan(high) or math.isinf(high):
+            high = current_close
+        if math.isnan(low) or math.isinf(low):
+            low = current_close
+        if math.isnan(volume) or math.isinf(volume):
+            volume = 0
+            
         change = current_close - prev_close
         change_pct = (change / prev_close * 100) if prev_close != 0 else 0
 
