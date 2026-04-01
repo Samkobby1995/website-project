@@ -171,28 +171,119 @@ export default function AcademyScreen() {
     return () => clearInterval(interval);
   }, [isPlaying, currentSlide, currentVideo]);
 
-  const generateVideoContent = async (topic: string, level: string, type: string): Promise<GeneratedVideo> => {
-    const res = await fetch(`${API_BASE}/api/generate-video-lesson`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic, level, type }),
-    });
-    const data = await res.json();
-    
-    // Parse the content into slides
-    const content = data.content || '';
-    const slides = parseContentToSlides(content, topic);
-    
+  // INSTANT video content generation using pre-built templates
+  const generateInstantVideoContent = (topic: string, level: string, courseData?: typeof VIDEO_COURSES[0]): GeneratedVideo => {
+    const slides = generateInstantSlides(topic, level, courseData);
     return {
       id: `video_${Date.now()}`,
       title: topic,
-      content,
+      content: slides.map(s => `## ${s.title}\n${s.content}`).join('\n\n'),
       slides,
       duration: `${Math.ceil(slides.length * 0.5)} min`,
       level,
       createdAt: new Date(),
       topic,
     };
+  };
+
+  // Generate comprehensive instant slides based on topic
+  const generateInstantSlides = (topic: string, level: string, courseData?: typeof VIDEO_COURSES[0]): Array<{ title: string; content: string; visual: string }> => {
+    const topicLower = topic.toLowerCase();
+    
+    // Smart Money Concepts Course
+    if (topicLower.includes('smart money') || courseData?.id === 'smart_money') {
+      return [
+        { title: '🎬 Smart Money Concepts', content: 'Welcome to the most powerful trading methodology used by banks and institutions. In this course, you will learn exactly how the big players move the markets and how to trade alongside them.', visual: '🏦💰📈' },
+        { title: '📊 What is Smart Money?', content: 'Smart Money refers to institutional traders, banks, and hedge funds who move billions of dollars daily. They create market structure, hunt stop losses, and accumulate positions at specific price levels. Understanding their behavior gives you a massive edge.', visual: '🏦' },
+        { title: '🎯 Order Blocks Explained', content: 'Order Blocks are the last candle before a strong move. This is where institutions placed their orders.\n\n✅ Bullish OB: Last bearish candle before a strong up move\n✅ Bearish OB: Last bullish candle before a strong down move\n\nEntry: Wait for price to return to the OB zone and show rejection.', visual: '📊' },
+        { title: '💧 Liquidity Zones', content: 'Liquidity = Stop losses clustered at obvious levels.\n\n🔴 Buy-side liquidity: Above swing highs (where shorts have stops)\n🔴 Sell-side liquidity: Below swing lows (where longs have stops)\n\nSmart money HUNTS these zones before reversing. Wait for the sweep!', visual: '💧' },
+        { title: '📈 Market Structure', content: 'Higher Highs + Higher Lows = UPTREND (Look for BUYS)\nLower Highs + Lower Lows = DOWNTREND (Look for SELLS)\n\n⚡ BOS (Break of Structure): Confirms trend continuation\n⚡ CHOCH (Change of Character): Signals potential reversal\n\nAlways trade WITH structure, not against it.', visual: '📈' },
+        { title: '🎯 The Entry Model', content: 'PERFECT SMC ENTRY:\n\n1️⃣ Identify the trend (HH/HL or LH/LL)\n2️⃣ Wait for liquidity sweep\n3️⃣ Find the Order Block\n4️⃣ Enter at OB with tight stop\n5️⃣ Target opposite liquidity\n\nRisk: 1% | Reward: 3-5% (1:3 to 1:5 RR)', visual: '🎯' },
+        { title: '🔥 Pro Tips', content: '✅ Only trade during London and NY sessions\n✅ Higher timeframes = stronger OBs\n✅ Wait for confirmation candle at OB\n✅ Never chase - let price come to you\n✅ News events create liquidity grabs\n\n❌ Don\'t trade Asian session\n❌ Don\'t enter without stop loss', visual: '🔥' },
+        { title: '✅ Summary', content: 'Smart Money Concepts give you the institutional edge:\n\n1. Identify market structure\n2. Find liquidity pools\n3. Locate order blocks\n4. Enter with confirmation\n5. Target opposite liquidity\n\nPractice on demo for 2 weeks before going live. Consistency beats perfection!', visual: '🏆' },
+      ];
+    }
+    
+    // Beginner Course
+    if (topicLower.includes('beginner') || courseData?.id === 'beginner') {
+      return [
+        { title: '🎬 Trading Fundamentals', content: 'Welcome to your trading journey! This course will take you from complete beginner to confident trader. No prior experience needed.', visual: '🎓📈💪' },
+        { title: '📊 What is Trading?', content: 'Trading is buying and selling financial instruments (currencies, stocks, crypto) to profit from price movements.\n\n✅ Forex: Currency pairs like EUR/USD\n✅ Stocks: Company shares like Apple\n✅ Crypto: Digital currencies like Bitcoin\n\nYou profit when price moves in your predicted direction.', visual: '📊' },
+        { title: '🕯️ Reading Charts', content: 'Candlesticks show price movement:\n\n🟢 Green candle = Price went UP (bullish)\n🔴 Red candle = Price went DOWN (bearish)\n\nEach candle shows: Open, High, Low, Close\n\nTimeframes: M1, M5, M15, H1, H4, D1\nHigher timeframe = more reliable signals', visual: '🕯️' },
+        { title: '📈 Order Types', content: 'BUY (Long): You profit when price goes UP\nSELL (Short): You profit when price goes DOWN\n\nMarket Order: Execute immediately at current price\nLimit Order: Execute when price reaches your level\nStop Order: Close trade at specified loss level\n\nALWAYS use a stop loss!', visual: '📈' },
+        { title: '🛡️ Risk Management', content: 'THE GOLDEN RULE: Never risk more than 1-2% per trade!\n\n$1000 account = Max $10-$20 risk per trade\n\nCalculate lot size based on:\n- Account balance\n- Stop loss distance\n- Risk percentage\n\nThis is how professionals survive losing streaks.', visual: '🛡️' },
+        { title: '🎯 Your First Trade', content: 'Step-by-step:\n\n1️⃣ Choose a pair (start with EUR/USD)\n2️⃣ Analyze the trend direction\n3️⃣ Find entry point (support/resistance)\n4️⃣ Calculate lot size (1-2% risk)\n5️⃣ Set stop loss (below support)\n6️⃣ Set take profit (1:2 ratio minimum)\n7️⃣ Execute and wait!', visual: '🎯' },
+        { title: '✅ Summary', content: 'Key takeaways:\n\n✅ Start with demo account\n✅ Learn candlestick basics\n✅ Always use stop loss\n✅ Risk only 1-2% per trade\n✅ Be patient - trading is a marathon\n\nYour homework: Open a demo account and place 10 practice trades this week!', visual: '🏆' },
+      ];
+    }
+
+    // Price Action Course
+    if (topicLower.includes('price action') || courseData?.id === 'price_action') {
+      return [
+        { title: '🎬 Price Action Mastery', content: 'Learn to read charts like a professional without relying on indicators. Price action is the purest form of technical analysis.', visual: '📊🎯💰' },
+        { title: '🕯️ Key Candlestick Patterns', content: 'REVERSAL PATTERNS:\n\n🔨 Hammer: Bullish reversal at support\n⭐ Shooting Star: Bearish reversal at resistance\n🌅 Engulfing: Strong reversal signal\n🎭 Doji: Indecision, wait for confirmation\n\nAlways look for patterns at KEY LEVELS, not random places!', visual: '🕯️' },
+        { title: '📏 Support & Resistance', content: 'Support = Floor where price bounces UP\nResistance = Ceiling where price bounces DOWN\n\nHow to identify:\n✅ Previous swing highs/lows\n✅ Round numbers (1.1000, 1.2000)\n✅ Areas with multiple touches\n\nThe more touches = stronger level', visual: '📏' },
+        { title: '📈 Trend Trading', content: 'THE TREND IS YOUR FRIEND!\n\nUptrend: Buy at support, sell at resistance\nDowntrend: Sell at resistance, buy at support\n\nTrend identification:\n✅ Higher highs + Higher lows = UP\n✅ Lower highs + Lower lows = DOWN\n\nNever fight the trend!', visual: '📈' },
+        { title: '💥 Breakout Trading', content: 'Breakouts occur when price moves beyond support/resistance.\n\nVALID BREAKOUT:\n✅ Strong momentum candle\n✅ Above-average volume\n✅ Clean break (no wick back)\n\nFALSE BREAKOUT:\n❌ Long wick through level\n❌ Quick reversal back\n\nWait for retest before entering!', visual: '💥' },
+        { title: '🎯 Entry Strategies', content: 'BOUNCE ENTRY:\n1. Price approaches key level\n2. Wait for rejection candle\n3. Enter on next candle\n4. SL below the level\n\nBREAKOUT ENTRY:\n1. Price breaks level\n2. Wait for retest\n3. Enter on confirmation\n4. SL on opposite side', visual: '🎯' },
+        { title: '✅ Summary', content: 'Price action essentials:\n\n✅ Master candlestick patterns\n✅ Identify support/resistance\n✅ Trade with the trend\n✅ Wait for confirmation\n✅ Practice pattern recognition daily\n\nHomework: Mark S/R levels on 3 charts and observe price reaction.', visual: '🏆' },
+      ];
+    }
+
+    // Scalping Course
+    if (topicLower.includes('scalp') || courseData?.id === 'scalping') {
+      return [
+        { title: '🎬 Pro Scalping', content: 'Master the art of quick profits! Scalping means taking many small trades throughout the day for consistent gains.', visual: '⚡💰🎯' },
+        { title: '⚡ What is Scalping?', content: 'Scalping = Taking 5-20 pip profits multiple times daily\n\n✅ Trades last 1-15 minutes\n✅ High win rate (70%+) required\n✅ Small profits compound fast\n\nNOT for beginners - requires fast decisions and discipline!', visual: '⚡' },
+        { title: '📊 Best Timeframes', content: 'PRIMARY: M1 and M5 charts\nCONFIRMATION: M15 and H1\n\nSetup:\n1. Check H1 for overall trend\n2. Check M15 for structure\n3. Entry on M5 or M1\n\nAlways trade WITH the higher timeframe trend!', visual: '📊' },
+        { title: '💰 Session Selection', content: 'BEST TIMES TO SCALP:\n\n🇬🇧 London Open: 3AM-6AM EST\n🇺🇸 NY Open: 8AM-11AM EST\n🌍 London/NY Overlap: 8AM-12PM EST\n\n❌ AVOID:\n- Asian session (too slow)\n- News events (too volatile)\n- End of day (spreads widen)', visual: '💰' },
+        { title: '🎯 Scalping Strategies', content: 'BREAKOUT SCALP:\n- Trade breakouts of M5 ranges\n- Enter on first candle close outside\n- Target: 5-10 pips\n\nPULLBACK SCALP:\n- In strong trend, wait for pullback\n- Enter at minor support/resistance\n- Target: 5-15 pips\n\nAlways 1:1 or 1:2 risk-reward minimum!', visual: '🎯' },
+        { title: '🛡️ Risk Rules', content: 'SCALPING RISK MANAGEMENT:\n\n✅ Max 0.5-1% risk per trade\n✅ Max 3% daily loss limit\n✅ Stop trading after 3 losses in a row\n✅ Tight stop losses (5-10 pips)\n✅ Low spread pairs only (EUR/USD, USD/JPY)\n\nDiscipline is EVERYTHING in scalping!', visual: '🛡️' },
+        { title: '✅ Summary', content: 'Scalping success requires:\n\n✅ Fast execution\n✅ Low spread broker\n✅ Strict risk management\n✅ Session awareness\n✅ High win rate system\n\nStart with demo! Practice 100 scalps before going live.', visual: '🏆' },
+      ];
+    }
+
+    // Psychology Course
+    if (topicLower.includes('psychology') || courseData?.id === 'psychology') {
+      return [
+        { title: '🎬 Trading Psychology', content: 'Master your mind, master the markets. Psychology is responsible for 80% of trading success!', visual: '🧠💪🏆' },
+        { title: '😨 Fear in Trading', content: 'FEAR causes:\n❌ Not taking valid setups\n❌ Closing winners too early\n❌ Moving stop losses\n\nSOLUTION:\n✅ Have a written trading plan\n✅ Accept the risk BEFORE entering\n✅ Trust your backtested strategy\n✅ Focus on process, not outcome', visual: '😨' },
+        { title: '🤑 Greed & Overtrading', content: 'GREED causes:\n❌ Taking too many trades\n❌ Oversizing positions\n❌ Not taking profits\n❌ Revenge trading after losses\n\nSOLUTION:\n✅ Set daily trade limit (3-5 trades)\n✅ Use fixed lot sizes\n✅ Take profits at targets\n✅ Walk away after big loss', visual: '🤑' },
+        { title: '😤 Revenge Trading', content: 'The MOST DANGEROUS emotion!\n\nAfter a loss, your brain wants to "make it back" immediately. This leads to:\n- Bigger positions\n- Worse setups\n- More losses\n\nRULE: After 2-3 losses, STOP TRADING for the day. Come back tomorrow with fresh mindset.', visual: '😤' },
+        { title: '📓 Trading Journal', content: 'EVERY profitable trader keeps a journal!\n\nRecord:\n✅ Date & time\n✅ Pair & direction\n✅ Entry reason\n✅ Exit reason\n✅ Profit/loss\n✅ Emotions felt\n✅ Screenshot\n\nReview weekly to find patterns in your mistakes.', visual: '📓' },
+        { title: '💪 Building Discipline', content: 'DISCIPLINE = Following your rules EVERY time\n\nHow to build it:\n1. Write your rules down\n2. Review rules before each session\n3. Grade yourself daily (followed rules? Y/N)\n4. Reward rule-following, not profits\n5. Punish rule-breaking (skip next day)\n\nConsistency creates confidence!', visual: '💪' },
+        { title: '✅ Summary', content: 'Psychology essentials:\n\n✅ Fear is normal - accept it\n✅ Greed kills accounts - control it\n✅ Never revenge trade\n✅ Keep a trading journal\n✅ Build discipline through routine\n\nYour homework: Start a trading journal TODAY!', visual: '🏆' },
+      ];
+    }
+
+    // Account Growth Course  
+    if (topicLower.includes('$50') || topicLower.includes('account') || topicLower.includes('growth') || courseData?.id === 'account_growth') {
+      return [
+        { title: '🎬 $50 to $10,000 Blueprint', content: 'The step-by-step roadmap to grow a small account into serious capital. This is exactly how prop traders and funded accounts grow.', visual: '🚀💰📈' },
+        { title: '📊 The Math of Compounding', content: 'COMPOUND GROWTH FORMULA:\n\n$50 → 10% weekly = $10,000 in 12 months!\n\nWeek 1: $50 → $55\nWeek 4: $73\nWeek 12: $156\nWeek 24: $489\nWeek 48: $4,800\nWeek 52: $10,000+\n\nThe key: CONSISTENT small gains, not home runs!', visual: '📊' },
+        { title: '🎯 Realistic Targets', content: 'WEEKLY TARGETS BY PHASE:\n\nPhase 1 ($50-$200): 10-15% weekly\nPhase 2 ($200-$1000): 8-10% weekly\nPhase 3 ($1000-$5000): 5-8% weekly\nPhase 4 ($5000+): 3-5% weekly\n\nAs account grows, REDUCE risk percentage to protect gains!', visual: '🎯' },
+        { title: '📏 Position Sizing', content: 'PROPER LOT SIZING:\n\n$50 account = 0.01 lots (micro)\n$200 account = 0.02-0.03 lots\n$500 account = 0.05 lots\n$1000 account = 0.1 lots\n$5000 account = 0.3-0.5 lots\n\nNEVER risk more than 2-3% per trade!', visual: '📏' },
+        { title: '💰 When to Withdraw', content: 'WITHDRAWAL STRATEGY:\n\n✅ First $500: Withdraw $50 (original capital)\n✅ At $1000: Withdraw 10% monthly\n✅ At $5000: Withdraw 20% monthly\n✅ At $10000: Withdraw 30% monthly\n\nPaying yourself builds confidence and reduces pressure!', visual: '💰' },
+        { title: '🛡️ Protection Rules', content: 'CAPITAL PROTECTION:\n\n❌ Never lose more than 5% in one day\n❌ Never lose more than 10% in one week\n❌ Stop trading after 3 consecutive losses\n✅ Scale down lot size during drawdown\n✅ Take a break after -10% drawdown\n\nSurvival is the #1 priority!', visual: '🛡️' },
+        { title: '📅 The 12-Month Plan', content: 'YOUR ROADMAP:\n\nMonths 1-3: Master one strategy, $50→$200\nMonths 4-6: Consistency, $200→$1000\nMonths 7-9: Scale up, $1000→$3000\nMonths 10-12: Professional mode, $3000→$10000\n\nPatience + Discipline = Wealth', visual: '📅' },
+        { title: '✅ Summary', content: 'Account growth secrets:\n\n✅ Compound small gains consistently\n✅ Adjust targets as account grows\n✅ Proper position sizing always\n✅ Withdraw profits regularly\n✅ Protect capital above all\n\nYour homework: Create your personal growth plan with milestones!', visual: '🏆' },
+      ];
+    }
+
+    // Default generic slides
+    return [
+      { title: `🎬 ${topic}`, content: `Welcome to this comprehensive lesson on ${topic}. You will learn practical strategies that you can apply immediately.`, visual: '📚🎯💡' },
+      { title: '📊 Core Concepts', content: `Understanding the fundamentals of ${topic} is essential for trading success. This section covers the key principles every trader must know.`, visual: '📊' },
+      { title: '🎯 Strategy Overview', content: 'A winning strategy has three components:\n\n1. Clear entry rules\n2. Defined risk management\n3. Specific exit targets\n\nFollow the rules consistently for best results.', visual: '🎯' },
+      { title: '💡 Practical Application', content: 'Step-by-step implementation:\n\n1️⃣ Analyze the market context\n2️⃣ Wait for your setup\n3️⃣ Calculate position size\n4️⃣ Enter with stop loss\n5️⃣ Manage the trade\n6️⃣ Exit at target or stop', visual: '💡' },
+      { title: '🛡️ Risk Management', content: 'GOLDEN RULES:\n\n✅ Never risk more than 1-2% per trade\n✅ Always use stop losses\n✅ Minimum 1:2 risk-reward ratio\n✅ Max 3 trades per session\n✅ Stop after 3 consecutive losses', visual: '🛡️' },
+      { title: '✅ Summary', content: `Key takeaways from ${topic}:\n\n✅ Master the fundamentals first\n✅ Practice on demo account\n✅ Follow strict risk management\n✅ Be patient and disciplined\n\nYour homework: Apply these concepts on 5 practice trades!`, visual: '🏆' },
+    ];
+  };
+
+  const generateVideoContent = async (topic: string, level: string, type: string): Promise<GeneratedVideo> => {
+    // Use instant generation instead of slow API
+    return generateInstantVideoContent(topic, level);
   };
 
   const parseContentToSlides = (content: string, topic: string): Array<{ title: string; content: string; visual: string }> => {
@@ -237,47 +328,40 @@ export default function AcademyScreen() {
     ];
   };
 
-  const generateCourseVideo = async (course: typeof VIDEO_COURSES[0]) => {
+  const generateCourseVideo = (course: typeof VIDEO_COURSES[0]) => {
     triggerHaptic();
     setLoading(true);
-    try {
-      const topicsStr = course.topics.join(', ');
-      const video = await generateVideoContent(
-        `${course.title}: ${topicsStr}`,
-        'comprehensive',
-        'course'
-      );
+    
+    // INSTANT generation - no API call needed
+    setTimeout(() => {
+      const video = generateInstantVideoContent(course.title, 'comprehensive', course);
       video.title = course.title;
       setGeneratedVideos(prev => [video, ...prev]);
       setCurrentVideo(video);
       setCurrentSlide(0);
-      Alert.alert('✅ Video Generated!', `${course.title} is ready to watch!`);
-    } catch (e) {
-      console.error('Course generation error:', e);
-      Alert.alert('Error', 'Failed to generate video. Please try again.');
-    }
-    setLoading(false);
+      setLoading(false);
+      Alert.alert('✅ Video Ready!', `${course.title} is ready to watch!`);
+    }, 300); // Small delay for UX feedback
   };
 
-  const generateCustomVideo = async () => {
+  const generateCustomVideo = () => {
     if (!customTopic.trim()) {
       Alert.alert('Enter Topic', 'Please enter a topic for your custom video.');
       return;
     }
     triggerHaptic();
     setLoading(true);
-    try {
-      const video = await generateVideoContent(customTopic, selectedLevel, selectedType);
+    
+    // INSTANT generation - no API call needed
+    setTimeout(() => {
+      const video = generateInstantVideoContent(customTopic, selectedLevel);
       setGeneratedVideos(prev => [video, ...prev]);
       setCurrentVideo(video);
       setCurrentSlide(0);
       setCustomTopic('');
+      setLoading(false);
       Alert.alert('✅ Video Created!', 'Your custom video is ready to watch!');
-    } catch (e) {
-      console.error('Custom video error:', e);
-      Alert.alert('Error', 'Failed to generate video. Please try again.');
-    }
-    setLoading(false);
+    }, 300); // Small delay for UX feedback
   };
 
   const downloadVideo = async (video: GeneratedVideo) => {

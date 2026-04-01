@@ -33,6 +33,24 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="strategy"
+        options={{
+          title: 'Strategy',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="bulb" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="pro-ea"
+        options={{
+          title: 'Pro EA',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="rocket" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="ea-bot"
         options={{
           title: 'AI Agent',
@@ -66,18 +84,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="chatbubbles" size={size} color={color} />
           ),
-        }}
-      />
-      <Tabs.Screen
-        name="pro-ea"
-        options={{
-          href: null, // Hide from tab bar but keep accessible
-        }}
-      />
-      <Tabs.Screen
-        name="strategy"
-        options={{
-          href: null, // Hide from tab bar but keep accessible
         }}
       />
     </Tabs>
