@@ -240,10 +240,14 @@ export default function AcademyScreen() {
       useNativeDriver: false,
     }).start();
     
+    // Use the video's assigned voice, not the currently selected voice
+    const voiceToUse = currentVideo.voice;
+    
     Speech.speak(scene.narration, {
       language: 'en-US',
-      pitch: selectedVoice === 'female' ? 1.1 : 0.9,
-      rate: 0.9,
+      // Marcus (male) = lower pitch (0.7), Sarah (female) = higher pitch (1.3)
+      pitch: voiceToUse === 'male' ? 0.7 : 1.3,
+      rate: 0.85,
       onDone: () => {
         setIsSpeaking(false);
         // Auto-advance to next scene
