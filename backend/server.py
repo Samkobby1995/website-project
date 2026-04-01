@@ -64,8 +64,25 @@ class DemoLoginRequest(BaseModel):
     name: str
     subscription_tier: str = "free"
 
+class EmailLoginRequest(BaseModel):
+    email: str
+    password: str
+
+class EmailRegisterRequest(BaseModel):
+    email: str
+    password: str
+    name: str
+
 class SubscriptionRequest(BaseModel):
     tier: str  # free, pro, elite
+
+# Simple password hashing (in production use bcrypt)
+import hashlib
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def verify_password(password: str, hashed: str) -> bool:
+    return hash_password(password) == hashed
 
 # Helper to get current user from token
 async def get_current_user(authorization: Optional[str] = Header(None)):
@@ -1742,6 +1759,89 @@ async def demo_login(request: DemoLoginRequest):
         
     except Exception as e:
         logger.error(f"Demo login error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/auth/register")
+async def register_user(request: EmailRegisterRequest):
+    """Register a new user with email and password"""
+    try:
+        # Check if user already exists
+        existing_user = await db.users.find_one({"email": request.email.lower()})
+        if existing_user:
+            raise HTTPException(status_code=400, detail="Email already registered. Please login instead.")
+        
+        # Create new user
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        hashed_pw = hash_password(request.password)
+        
+        new_user = {
+            "user_id": user_id,
+            "email": request.email.lower(),
+            "name": request.name,
+            "password_hash": hashed_pw,
+            "subscription_tier": "free",
+            "created_at": datetime.now(timezone.utc)
+        }
+        await db.users.insert_one(new_user)
+        
+        # Create session
+        session_token = f"session_{uuid.uuid4().hex}"
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        await db.user_sessions.insert_one({
+            "user_id": user_id,
+            "session_token": session_token,
+            "expires_at": expires_at,
+            "created_at": datetime.now(timezone.utc)
+        })
+        
+        user = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+        
+        return {"session_token": session_token, "user": user, "message": "Registration successful!"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Registration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/auth/login")
+async def email_login(request: EmailLoginRequest):
+    """Login with email and password"""
+    try:
+        # Find user by email
+        user = await db.users.find_one({"email": request.email.lower()})
+        
+        if not user:
+            raise HTTPException(status_code=401, detail="Email not found. Please register first.")
+        
+        # Check password
+        if not user.get("password_hash"):
+            raise HTTPException(status_code=401, detail="Please use the original login method for this account.")
+        
+        if not verify_password(request.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Incorrect password. Please try again.")
+        
+        # Create session
+        session_token = f"session_{uuid.uuid4().hex}"
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        await db.user_sessions.insert_one({
+            "user_id": user["user_id"],
+            "session_token": session_token,
+            "expires_at": expires_at,
+            "created_at": datetime.now(timezone.utc)
+        })
+        
+        # Remove password_hash from response
+        user_response = {k: v for k, v in user.items() if k not in ["_id", "password_hash"]}
+        
+        return {"session_token": session_token, "user": user_response, "message": "Login successful!"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Login error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/auth/me")

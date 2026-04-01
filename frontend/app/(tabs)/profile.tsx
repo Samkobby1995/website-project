@@ -97,6 +97,14 @@ export default function ProfileScreen() {
   const [priceInput, setPriceInput] = useState('');
   const [indicatorResults, setIndicatorResults] = useState<any>(null);
   const [calculatingIndicators, setCalculatingIndicators] = useState(false);
+  
+  // Auth state
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const triggerHaptic = () => {
     if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -124,42 +132,80 @@ export default function ProfileScreen() {
     setLoading(false);
   };
 
-  const handleLogin = async () => {
-    triggerHaptic();
-    if (Platform.OS === 'web') {
-      // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-      const redirectUrl = window.location.origin + '/';
-      window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-    } else {
-      // Demo login for mobile
-      try {
-        const response = await fetch(`${API_BASE}/api/auth/demo-login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: 'demo_' + Date.now(),
-            email: 'demo@tradingai.app',
-            name: 'Demo Trader',
-            subscription_tier: 'free',
-          }),
-        });
-        if (response.ok) {
-          const data = await response.json();
-          await AsyncStorage.setItem('session_token', data.session_token);
-          setUser(data.user);
-          Alert.alert('Welcome!', 'You are now logged in as a demo user.');
-        }
-      } catch (error) {
-        console.error('Login error:', error);
-        // Fallback demo user
-        setUser({
-          user_id: 'demo_' + Date.now(),
-          email: 'demo@tradingai.app',
-          name: 'Demo Trader',
-          subscription_tier: 'free',
-        });
-      }
+  const handleEmailLogin = async () => {
+    if (!email || !password) {
+      setAuthError('Please enter both email and password');
+      return;
     }
+    
+    triggerHaptic();
+    setAuthLoading(true);
+    setAuthError('');
+    
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      
+      const data = await response.json();
+      
+      if (response.ok) {
+        await AsyncStorage.setItem('session_token', data.session_token);
+        setUser(data.user);
+        setEmail('');
+        setPassword('');
+        Alert.alert('Welcome!', data.message || 'Login successful!');
+      } else {
+        setAuthError(data.detail || 'Login failed. Please try again.');
+      }
+    } catch (error) {
+      console.error('Login error:', error);
+      setAuthError('Network error. Please check your connection.');
+    }
+    setAuthLoading(false);
+  };
+
+  const handleEmailRegister = async () => {
+    if (!email || !password || !name) {
+      setAuthError('Please fill in all fields');
+      return;
+    }
+    
+    if (password.length < 6) {
+      setAuthError('Password must be at least 6 characters');
+      return;
+    }
+    
+    triggerHaptic();
+    setAuthLoading(true);
+    setAuthError('');
+    
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, name }),
+      });
+      
+      const data = await response.json();
+      
+      if (response.ok) {
+        await AsyncStorage.setItem('session_token', data.session_token);
+        setUser(data.user);
+        setEmail('');
+        setPassword('');
+        setName('');
+        Alert.alert('Welcome!', data.message || 'Registration successful!');
+      } else {
+        setAuthError(data.detail || 'Registration failed. Please try again.');
+      }
+    } catch (error) {
+      console.error('Register error:', error);
+      setAuthError('Network error. Please check your connection.');
+    }
+    setAuthLoading(false);
   };
 
   const handleLogout = async () => {
@@ -302,15 +348,90 @@ export default function ProfileScreen() {
       ) : (
         <View style={styles.loginContainer}>
           <LinearGradient colors={['#1a1a2e', '#0a0a12']} style={styles.loginCard}>
-            <Ionicons name="person-circle-outline" size={80} color={COLORS.gold} />
-            <Text style={styles.loginTitle}>Welcome to AI Trading</Text>
-            <Text style={styles.loginSubtitle}>Login to unlock all features and save your progress</Text>
+            <Ionicons name="person-circle-outline" size={64} color={COLORS.gold} />
+            <Text style={styles.loginTitle}>
+              {authMode === 'login' ? 'Welcome Back!' : 'Create Account'}
+            </Text>
+            <Text style={styles.loginSubtitle}>
+              {authMode === 'login' ? 'Login to access your account' : 'Sign up to unlock all features'}
+            </Text>
             
-            <TouchableOpacity onPress={handleLogin}>
+            {authError ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle" size={18} color={COLORS.danger} />
+                <Text style={styles.errorText}>{authError}</Text>
+              </View>
+            ) : null}
+            
+            {authMode === 'register' && (
+              <View style={styles.inputContainer}>
+                <Ionicons name="person-outline" size={20} color={COLORS.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.authInput}
+                  placeholder="Full Name"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={name}
+                  onChangeText={setName}
+                  autoCapitalize="words"
+                />
+              </View>
+            )}
+            
+            <View style={styles.inputContainer}>
+              <Ionicons name="mail-outline" size={20} color={COLORS.textMuted} style={styles.inputIcon} />
+              <TextInput
+                style={styles.authInput}
+                placeholder="Email Address"
+                placeholderTextColor={COLORS.textMuted}
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
+            
+            <View style={styles.inputContainer}>
+              <Ionicons name="lock-closed-outline" size={20} color={COLORS.textMuted} style={styles.inputIcon} />
+              <TextInput
+                style={styles.authInput}
+                placeholder="Password"
+                placeholderTextColor={COLORS.textMuted}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+              />
+            </View>
+            
+            <TouchableOpacity 
+              onPress={authMode === 'login' ? handleEmailLogin : handleEmailRegister}
+              disabled={authLoading}
+            >
               <LinearGradient colors={[COLORS.gold, '#FFA500']} style={styles.loginBtn}>
-                <Ionicons name="logo-google" size={24} color="#000" />
-                <Text style={styles.loginBtnText}>Sign in with Google</Text>
+                {authLoading ? (
+                  <ActivityIndicator color="#000" />
+                ) : (
+                  <>
+                    <Ionicons name={authMode === 'login' ? 'log-in' : 'person-add'} size={24} color="#000" />
+                    <Text style={styles.loginBtnText}>
+                      {authMode === 'login' ? 'Sign In' : 'Create Account'}
+                    </Text>
+                  </>
+                )}
               </LinearGradient>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.switchAuthBtn}
+              onPress={() => {
+                setAuthMode(authMode === 'login' ? 'register' : 'login');
+                setAuthError('');
+              }}
+            >
+              <Text style={styles.switchAuthText}>
+                {authMode === 'login' 
+                  ? "Don't have an account? Sign Up" 
+                  : 'Already have an account? Sign In'}
+              </Text>
             </TouchableOpacity>
             
             <Text style={styles.loginNote}>Free account includes basic features. Upgrade for full access.</Text>
@@ -614,4 +735,12 @@ const styles = StyleSheet.create({
   emaItem: { alignItems: 'center' },
   emaLabel: { fontSize: 11, color: COLORS.textMuted, marginBottom: 4 },
   emaValue: { fontSize: 18, fontWeight: '700', color: COLORS.accent },
+  // Auth form styles
+  inputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.card, borderRadius: 14, marginBottom: 12, borderWidth: 1, borderColor: COLORS.cardBorder, width: '100%' },
+  inputIcon: { paddingLeft: 16 },
+  authInput: { flex: 1, padding: 16, color: COLORS.text, fontSize: 15 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,71,87,0.15)', paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, marginBottom: 16, width: '100%' },
+  errorText: { color: COLORS.danger, fontSize: 13, flex: 1 },
+  switchAuthBtn: { marginTop: 16 },
+  switchAuthText: { color: COLORS.accent, fontSize: 14, fontWeight: '600' },
 });
