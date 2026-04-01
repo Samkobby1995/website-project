@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 
 # Backend URL from frontend/.env
-BACKEND_URL = "https://strategy-pro-26.preview.emergentagent.com/api"
+BACKEND_URL = "https://ea-bot-hub.preview.emergentagent.com/api"
 
 def test_ai_signals():
     """Test POST /api/ai-signals - Generate trading signals"""

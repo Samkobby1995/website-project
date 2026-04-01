@@ -961,65 +961,65 @@ async def _generate_fallback_signals(agent: dict, timeframe: str, live_prices: d
     # Log available prices for debugging
     logger.info(f"Generating fallback signals with {len(live_prices)} live prices: {list(live_prices.keys())[:10]}")
     
-    # Signal configurations with pip/point values for SL/TP calculation
+    # Signal configurations with pip/point values for SL/TP calculation - All configured for TRUE 1:3 RR
     signal_configs = [
-        # FOREX - sl_pips, tp1_pips, tp2_pips, tp3_pips
+        # FOREX - sl_pips = risk, tp3_pips = 3x risk for TRUE 1:3 RR
         {"symbol": "EUR/USD", "display": "EURUSD", "market_type": "forex", "direction": "BUY", 
-         "sl_pips": 50, "tp1_pips": 50, "tp2_pips": 100, "tp3_pips": 150, "pip_value": 0.0001, "decimals": 5,
+         "sl_pips": 40, "tp1_pips": 40, "tp2_pips": 80, "tp3_pips": 120, "pip_value": 0.0001, "decimals": 5,
          "reasoning": "Institutional buy orders detected at key support with smart money accumulation pattern",
          "indicators": ["Order Block Support", "Liquidity Sweep Complete", "EMA 10/30 Bullish Cross"]},
         {"symbol": "GBP/USD", "display": "GBPUSD", "market_type": "forex", "direction": "SELL",
-         "sl_pips": 50, "tp1_pips": 50, "tp2_pips": 100, "tp3_pips": 150, "pip_value": 0.0001, "decimals": 5,
+         "sl_pips": 40, "tp1_pips": 40, "tp2_pips": 80, "tp3_pips": 120, "pip_value": 0.0001, "decimals": 5,
          "reasoning": "Bearish rejection at institutional supply zone with GBP weakness on economic data",
          "indicators": ["Supply Zone Rejection", "Bearish Engulfing", "DXY Strength Correlation"]},
         {"symbol": "USD/JPY", "display": "USDJPY", "market_type": "forex", "direction": "BUY",
-         "sl_pips": 80, "tp1_pips": 80, "tp2_pips": 150, "tp3_pips": 250, "pip_value": 0.01, "decimals": 3,
+         "sl_pips": 60, "tp1_pips": 60, "tp2_pips": 120, "tp3_pips": 180, "pip_value": 0.01, "decimals": 3,
          "reasoning": "BOJ policy divergence creating momentum for USD strength against Yen",
          "indicators": ["Interest Rate Differential", "Risk-On Flow", "Trend Continuation Pattern"]},
         
-        # CRYPTO
+        # CRYPTO - Fixed 1:3 RR (TP1=1xSL, TP2=2xSL, TP3=3xSL)
         {"symbol": "BTC/USD", "display": "BTCUSD", "market_type": "crypto", "direction": "BUY",
-         "sl_pips": 1500, "tp1_pips": 1500, "tp2_pips": 3000, "tp3_pips": 5000, "pip_value": 1, "decimals": 2,
+         "sl_pips": 1500, "tp1_pips": 1500, "tp2_pips": 3000, "tp3_pips": 4500, "pip_value": 1, "decimals": 2,
          "reasoning": "Whale accumulation detected with exchange outflow spike - bullish continuation expected",
          "indicators": ["Whale Accumulation", "Exchange Outflow", "MACD Bullish Divergence"]},
         {"symbol": "ETH/USD", "display": "ETHUSD", "market_type": "crypto", "direction": "BUY",
-         "sl_pips": 100, "tp1_pips": 100, "tp2_pips": 200, "tp3_pips": 350, "pip_value": 1, "decimals": 2,
+         "sl_pips": 100, "tp1_pips": 100, "tp2_pips": 200, "tp3_pips": 300, "pip_value": 1, "decimals": 2,
          "reasoning": "DeFi TVL surge + ETH ETF momentum driving strong institutional demand",
          "indicators": ["DeFi TVL Surge", "ETF Inflows", "Ascending Triangle Breakout"]},
         {"symbol": "SOL/USD", "display": "SOLUSD", "market_type": "crypto", "direction": "BUY",
-         "sl_pips": 12, "tp1_pips": 12, "tp2_pips": 25, "tp3_pips": 40, "pip_value": 1, "decimals": 2,
+         "sl_pips": 12, "tp1_pips": 12, "tp2_pips": 24, "tp3_pips": 36, "pip_value": 1, "decimals": 2,
          "reasoning": "Solana network activity surge with NFT/DeFi ecosystem expansion",
          "indicators": ["Network Activity Surge", "Ecosystem Growth", "Bull Flag Pattern"]},
         {"symbol": "XRP/USD", "display": "XRPUSD", "market_type": "crypto", "direction": "BUY",
-         "sl_pips": 0.05, "tp1_pips": 0.05, "tp2_pips": 0.10, "tp3_pips": 0.18, "pip_value": 1, "decimals": 4,
+         "sl_pips": 0.05, "tp1_pips": 0.05, "tp2_pips": 0.10, "tp3_pips": 0.15, "pip_value": 1, "decimals": 4,
          "reasoning": "XRP legal clarity progress with institutional adoption accelerating",
          "indicators": ["Legal Clarity", "Institutional Adoption", "Breakout Potential"]},
         
-        # INDICES
+        # INDICES - Fixed 1:3 RR
         {"symbol": "NAS100", "display": "NAS100", "market_type": "indices", "direction": "BUY",
-         "sl_pips": 200, "tp1_pips": 200, "tp2_pips": 400, "tp3_pips": 600, "pip_value": 1, "decimals": 2,
+         "sl_pips": 150, "tp1_pips": 150, "tp2_pips": 300, "tp3_pips": 450, "pip_value": 1, "decimals": 2,
          "reasoning": "Tech sector rotation with strong earnings momentum pushing NAS100 higher",
          "indicators": ["Sector Rotation", "Earnings Momentum", "Fibonacci 61.8% Support"]},
         {"symbol": "US30", "display": "US30", "market_type": "indices", "direction": "BUY",
-         "sl_pips": 300, "tp1_pips": 300, "tp2_pips": 600, "tp3_pips": 1000, "pip_value": 1, "decimals": 2,
+         "sl_pips": 250, "tp1_pips": 250, "tp2_pips": 500, "tp3_pips": 750, "pip_value": 1, "decimals": 2,
          "reasoning": "Strong institutional buying in Dow Jones with economic data supporting growth",
          "indicators": ["Economic Data Strong", "Institutional Flow", "All-Time High Breakout"]},
         {"symbol": "GER40", "display": "GER40", "market_type": "indices", "direction": "SELL",
-         "sl_pips": 150, "tp1_pips": 150, "tp2_pips": 300, "tp3_pips": 500, "pip_value": 1, "decimals": 2,
+         "sl_pips": 120, "tp1_pips": 120, "tp2_pips": 240, "tp3_pips": 360, "pip_value": 1, "decimals": 2,
          "reasoning": "German manufacturing PMI weakness creating headwind for DAX",
          "indicators": ["PMI Weakness", "Euro Pressure", "Distribution Pattern"]},
         
-        # STOCKS
+        # STOCKS - Fixed 1:3 RR
         {"symbol": "AAPL", "display": "AAPL", "market_type": "stocks", "direction": "BUY",
-         "sl_pips": 8, "tp1_pips": 8, "tp2_pips": 15, "tp3_pips": 25, "pip_value": 1, "decimals": 2,
+         "sl_pips": 6, "tp1_pips": 6, "tp2_pips": 12, "tp3_pips": 18, "pip_value": 1, "decimals": 2,
          "reasoning": "Apple's strong iPhone sales + AI integration driving institutional accumulation",
          "indicators": ["Earnings Beat", "AI Integration", "Cup & Handle Pattern"]},
         {"symbol": "NVDA", "display": "NVDA", "market_type": "stocks", "direction": "BUY",
-         "sl_pips": 10, "tp1_pips": 10, "tp2_pips": 20, "tp3_pips": 35, "pip_value": 1, "decimals": 2,
+         "sl_pips": 8, "tp1_pips": 8, "tp2_pips": 16, "tp3_pips": 24, "pip_value": 1, "decimals": 2,
          "reasoning": "NVIDIA AI chip demand surge with data center orders at record levels",
          "indicators": ["AI Demand Surge", "Record Data Center Orders", "Bullish Flag Breakout"]},
         {"symbol": "TSLA", "display": "TSLA", "market_type": "stocks", "direction": "SELL",
-         "sl_pips": 15, "tp1_pips": 15, "tp2_pips": 30, "tp3_pips": 50, "pip_value": 1, "decimals": 2,
+         "sl_pips": 12, "tp1_pips": 12, "tp2_pips": 24, "tp3_pips": 36, "pip_value": 1, "decimals": 2,
          "reasoning": "Tesla margin pressure and EV competition increasing, rejection at resistance",
          "indicators": ["Margin Compression", "Competition Increase", "Double Top Pattern"]},
     ]
@@ -1384,6 +1384,9 @@ This lesson covers essential concepts that every trader must master. Study caref
 
 # Include the router in the main app
 app.include_router(api_router)
+
+# Add CORS middleware
+app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=["*"],

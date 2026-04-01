@@ -18,6 +18,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 interface Agent { id: string; name: string; title: string; iq: number; win_rate: number; specialty: string; icon: string; color: string; description: string; strategies: string[]; markets: string[]; timeframes: string[]; }
 interface Signal { id: string; symbol: string; market_type: string; direction: string; entry_price: number; stop_loss: number; take_profit_1: number; take_profit_2: number; take_profit_3: number; confidence: number; risk_reward: string; timeframe: string; reasoning: string; indicators: string[]; status: string; current_price?: number; }
 interface Lesson { id: string; title: string; description: string; duration: string; level: string; category: string; icon: string; color: string; topics: string[]; videoUrl?: string; }
+interface AILessonContent { content: string; topic: string; level: string; }
 
 const COLORS = {
   primary: '#FFD700',
@@ -125,6 +126,8 @@ export default function AIAgentScreen() {
   const [lessonSlides, setLessonSlides] = useState<Array<{ title: string; content: string; visual: string }>>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
+  const [aiLessonContent, setAiLessonContent] = useState<string>('');
+  const [loadingLesson, setLoadingLesson] = useState(false);
   
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -215,36 +218,103 @@ export default function AIAgentScreen() {
   };
 
   const downloadEA = async (platform: 'MT4' | 'MT5') => {
-    if (signals.length === 0) { Alert.alert('No Signals', 'Generate signals first before downloading EA'); return; }
     triggerHaptic();
     setDownloadingEA(true);
     try {
-      const signalData = signals[0];
+      // Use signal data if available, otherwise use default parameters for a universal EA
+      const hasSignals = signals.length > 0;
+      const signalData = hasSignals ? signals[0] : null;
+      
+      // Build proper EABotRequest format for backend
+      const requestBody = {
+        platform: platform,
+        symbol: signalData?.symbol || 'EURUSD',
+        timeframe: timeframe || 'H1',
+        lot_size: 0.01,
+        stop_loss_pips: 50,
+        take_profit_pips: 150, // 1:3 RR
+        max_trades: 5,
+        strategy_description: signalData 
+          ? `${signalData.symbol} ${signalData.direction} Strategy - Entry: ${signalData.entry_price}, SL: ${signalData.stop_loss}, TP: ${signalData.take_profit_3}`
+          : 'OMEGA Universal High-Win Trading Strategy with Smart Money Concepts, Order Blocks, and Liquidity Sweeps. Uses RSI, MACD, and EMA for entry confirmation.',
+        ai_model: 'openai'
+      };
+      
       const res = await fetch(`${API_BASE}/api/generate-ea`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `AI_Signal_${signalData.symbol}_${Date.now()}`, strategy: `${signalData.symbol} ${signalData.direction} Strategy`, platform: platform.toLowerCase(), parameters: { symbol: signalData.symbol, direction: signalData.direction, entry: signalData.entry_price, stopLoss: signalData.stop_loss, takeProfit1: signalData.take_profit_1, takeProfit2: signalData.take_profit_2, takeProfit3: signalData.take_profit_3, lotSize: 0.01, riskPercent: riskPerTrade } }),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
       });
       const data = await res.json();
+      
       if (data.code) {
         const ext = platform === 'MT4' ? 'mq4' : 'mq5';
-        const fileUri = FileSystem.documentDirectory + `AI_EA.${ext}`;
+        const fileName = `OMEGA_SuperTrader_EA.${ext}`;
+        const fileUri = FileSystem.documentDirectory + fileName;
         await FileSystem.writeAsStringAsync(fileUri, data.code, { encoding: FileSystem.EncodingType.UTF8 });
-        if (await Sharing.isAvailableAsync()) { await Sharing.shareAsync(fileUri, { mimeType: 'text/plain', dialogTitle: `Download ${platform} EA` }); }
-        Alert.alert('✅ EA Downloaded!', `${platform} Expert Advisor ready!\n\n1. Open MetaTrader\n2. File > Open Data Folder\n3. MQL${platform === 'MT4' ? '4' : '5'}/Experts\n4. Paste file & compile`);
+        
+        if (Platform.OS === 'web') {
+          // For web, create a download link
+          const blob = new Blob([data.code], { type: 'text/plain' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          Alert.alert('✅ EA Downloaded!', `${platform} Expert Advisor downloaded!\n\n1. Open MetaTrader\n2. File > Open Data Folder\n3. MQL${platform === 'MT4' ? '4' : '5'}/Experts\n4. Paste file & compile`);
+        } else if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(fileUri, { mimeType: 'text/plain', dialogTitle: `Download ${platform} EA` });
+          Alert.alert('✅ EA Ready!', `${platform} Expert Advisor ready!\n\n1. Open MetaTrader\n2. File > Open Data Folder\n3. MQL${platform === 'MT4' ? '4' : '5'}/Experts\n4. Paste file & compile`);
+        } else {
+          Alert.alert('✅ EA Generated!', `${platform} Expert Advisor code generated!\n\nCopy the file from your device's documents folder.`);
+        }
+      } else {
+        throw new Error('No code in response');
       }
-    } catch (e) { console.error('EA download error:', e); Alert.alert('Error', 'Failed to generate EA'); }
+    } catch (e) {
+      console.error('EA download error:', e);
+      Alert.alert('Error', 'Failed to generate EA. Please try again.');
+    }
     setDownloadingEA(false);
   };
 
   // Video Lesson Functions
-  const openLesson = (lesson: Lesson) => {
+  const openLesson = async (lesson: Lesson) => {
     triggerHaptic();
     setSelectedLesson(lesson);
+    setLoadingLesson(true);
+    setAiLessonContent('');
+    
+    // First show static slides immediately for instant feedback
     const content = generateVideoLesson(lesson);
     setLessonSlides(content.slides);
     setCurrentSlide(0);
     setIsPlaying(false);
     progressAnim.setValue(0);
+    
+    // Then fetch AI-generated comprehensive lesson from backend
+    try {
+      const res = await fetch(`${API_BASE}/api/generate-lesson`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: lesson.title,
+          topics: lesson.topics,
+          level: lesson.level,
+          category: lesson.category,
+        }),
+      });
+      const data = await res.json();
+      if (data.content) {
+        setAiLessonContent(data.content);
+      }
+    } catch (e) {
+      console.error('AI lesson generation error:', e);
+    }
+    setLoadingLesson(false);
   };
 
   const nextSlide = () => {
@@ -280,6 +350,8 @@ export default function AIAgentScreen() {
     setLessonSlides([]);
     setCurrentSlide(0);
     setIsPlaying(false);
+    setAiLessonContent('');
+    setLoadingLesson(false);
   };
 
   const filteredLessons = selectedCategory === 'all' 
@@ -295,25 +367,53 @@ export default function AIAgentScreen() {
 
   // Agent Card
   const renderAgentCard = (agent: Agent) => {
+    const isOmega = agent.id === 'omega';
     const gradients: Record<string, [string, string, string]> = {
+      omega: ['#FF00FF', '#8B00FF', '#4B0082'], // Ultra purple/pink for OMEGA
       titan: ['#FFD700', '#FFA500', '#FF6B00'], nexus: ['#00D4FF', '#0099FF', '#0066FF'], phantom: ['#9B59B6', '#8E44AD', '#6C3483'],
       oracle: ['#1ABC9C', '#16A085', '#0E6655'], cipher: ['#F39C12', '#E67E22', '#D35400'], atlas: ['#3498DB', '#2980B9', '#1F618D'],
       vortex: ['#E74C3C', '#C0392B', '#922B21'], sentinel: ['#2ECC71', '#27AE60', '#1E8449'], apex: ['#FFD700', '#FF6B00', '#FF0080'],
     };
+    
+    // Format IQ for display
+    const formatIQ = (iq: number) => {
+      if (iq >= 1000000) return '1M+';
+      if (iq >= 1000) return `${(iq/1000).toFixed(1)}K`;
+      return iq.toString();
+    };
+    
     return (
       <TouchableOpacity key={agent.id} onPress={() => selectAgent(agent)} activeOpacity={0.85}>
-        <View style={styles.agentCard}>
-          <LinearGradient colors={gradients[agent.id] || ['#667eea', '#764ba2', '#6B8DD6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.agentGradient}>
+        <View style={[styles.agentCard, isOmega && styles.omegaCard]}>
+          <LinearGradient colors={gradients[agent.id] || ['#667eea', '#764ba2', '#6B8DD6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.agentGradient, isOmega && styles.omegaGradient]}>
+            {isOmega && (
+              <View style={styles.omegaBanner}>
+                <Text style={styles.omegaBannerText}>🌟 THE TRADING GOD 🌟</Text>
+              </View>
+            )}
             <View style={styles.agentHeader}>
-              <View style={styles.agentIconContainer}><Text style={styles.agentIcon}>{agent.icon}</Text></View>
-              <View style={styles.agentBadge}><Text style={styles.agentBadgeText}>IQ {agent.iq}</Text></View>
+              <View style={[styles.agentIconContainer, isOmega && styles.omegaIconContainer]}>
+                <Text style={[styles.agentIcon, isOmega && styles.omegaIcon]}>{isOmega ? '👑' : agent.icon}</Text>
+              </View>
+              <View style={[styles.agentBadge, isOmega && styles.omegaBadge]}>
+                <Text style={[styles.agentBadgeText, isOmega && styles.omegaBadgeText]}>IQ {formatIQ(agent.iq)}</Text>
+              </View>
             </View>
-            <Text style={styles.agentName}>{agent.name}</Text>
-            <Text style={styles.agentTitle}>{agent.title}</Text>
+            <Text style={[styles.agentName, isOmega && styles.omegaName]}>{agent.name}</Text>
+            <Text style={[styles.agentTitle, isOmega && styles.omegaTitle]}>{agent.title}</Text>
+            {isOmega && (
+              <Text style={styles.omegaDescription}>Can turn $50 into millions. Beyond human comprehension.</Text>
+            )}
             <View style={styles.agentStats}>
-              <View style={styles.agentStat}><Text style={styles.agentStatValue}>{agent.win_rate}%</Text><Text style={styles.agentStatLabel}>Win Rate</Text></View>
+              <View style={styles.agentStat}>
+                <Text style={[styles.agentStatValue, isOmega && styles.omegaStatValue]}>{agent.win_rate}%</Text>
+                <Text style={styles.agentStatLabel}>Win Rate</Text>
+              </View>
               <View style={styles.agentStatDivider} />
-              <View style={styles.agentStat}><Text style={styles.agentStatValue}>{agent.specialty}</Text><Text style={styles.agentStatLabel}>Specialty</Text></View>
+              <View style={styles.agentStat}>
+                <Text style={[styles.agentStatValue, isOmega && styles.omegaStatValue]}>{isOmega ? 'ALL' : agent.specialty}</Text>
+                <Text style={styles.agentStatLabel}>Markets</Text>
+              </View>
             </View>
           </LinearGradient>
         </View>
@@ -367,21 +467,30 @@ export default function AIAgentScreen() {
   };
 
   // Views
-  const renderAgentsView = () => (
-    <ScrollView style={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.gold} />}>
-      <LinearGradient colors={['#1a1a2e', '#0a0a12']} style={styles.premiumHeader}>
-        <Text style={styles.premiumTitle}>🏆 ELITE AI TRADERS</Text>
-        <Text style={styles.premiumSubtitle}>World's Most Intelligent Trading Algorithms</Text>
-        <View style={styles.statsRow}>
-          <View style={styles.statBox}><Text style={styles.statNumber}>{totalSignals}</Text><Text style={styles.statLabel}>Signals</Text></View>
-          <View style={styles.statBox}><Text style={styles.statNumber}>99.2%</Text><Text style={styles.statLabel}>Accuracy</Text></View>
-          <View style={styles.statBox}><Text style={[styles.statNumber, { color: COLORS.success }]}>+${profitTarget}</Text><Text style={styles.statLabel}>Profit</Text></View>
-        </View>
-      </LinearGradient>
-      <View style={styles.agentsGrid}>{agents.map(agent => renderAgentCard(agent))}</View>
-      <View style={{ height: 120 }} />
-    </ScrollView>
-  );
+  const renderAgentsView = () => {
+    // Sort agents so OMEGA appears first, then by IQ
+    const sortedAgents = [...agents].sort((a, b) => {
+      if (a.id === 'omega') return -1;
+      if (b.id === 'omega') return 1;
+      return b.iq - a.iq; // Higher IQ first
+    });
+    
+    return (
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.gold} />}>
+        <LinearGradient colors={['#1a1a2e', '#0a0a12']} style={styles.premiumHeader}>
+          <Text style={styles.premiumTitle}>🏆 ELITE AI TRADERS</Text>
+          <Text style={styles.premiumSubtitle}>World's Most Intelligent Trading Algorithms</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statBox}><Text style={styles.statNumber}>{totalSignals}</Text><Text style={styles.statLabel}>Signals</Text></View>
+            <View style={styles.statBox}><Text style={styles.statNumber}>99.9%</Text><Text style={styles.statLabel}>Accuracy</Text></View>
+            <View style={styles.statBox}><Text style={[styles.statNumber, { color: COLORS.success }]}>+${profitTarget}</Text><Text style={styles.statLabel}>Profit</Text></View>
+          </View>
+        </LinearGradient>
+        <View style={styles.agentsGrid}>{sortedAgents.map(agent => renderAgentCard(agent))}</View>
+        <View style={{ height: 120 }} />
+      </ScrollView>
+    );
+  };
 
   const renderSignalsView = () => (
     <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
@@ -543,8 +652,9 @@ export default function AIAgentScreen() {
               <Animated.View style={[styles.videoProgressFill, { width: progressAnim.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />
             </View>
 
-            {/* Video Content (Slides) */}
+            {/* Video Content (Slides + AI Content) */}
             <ScrollView style={styles.videoContent} showsVerticalScrollIndicator={false}>
+              {/* Static Slide View */}
               {lessonSlides[currentSlide] && (
                 <Animated.View style={[styles.slideContent, { transform: [{ translateX: slideAnim }] }]}>
                   <Text style={styles.slideVisual}>{lessonSlides[currentSlide].visual}</Text>
@@ -552,6 +662,31 @@ export default function AIAgentScreen() {
                   <Text style={styles.slideText}>{lessonSlides[currentSlide].content}</Text>
                 </Animated.View>
               )}
+              
+              {/* AI Generated Full Lesson - Shows after slide content */}
+              {currentSlide === lessonSlides.length - 1 && (
+                <View style={styles.aiLessonSection}>
+                  <LinearGradient colors={['#1a1a2e', '#141428']} style={styles.aiLessonCard}>
+                    <View style={styles.aiLessonHeader}>
+                      <Ionicons name="sparkles" size={20} color={COLORS.gold} />
+                      <Text style={styles.aiLessonLabel}>AI MASTER CLASS</Text>
+                      {loadingLesson && <ActivityIndicator size="small" color={COLORS.gold} />}
+                    </View>
+                    {loadingLesson ? (
+                      <View style={styles.aiLoadingContainer}>
+                        <ActivityIndicator size="large" color={COLORS.gold} />
+                        <Text style={styles.aiLoadingText}>AI Teacher generating comprehensive lesson...</Text>
+                      </View>
+                    ) : aiLessonContent ? (
+                      <Text style={styles.aiLessonText}>{aiLessonContent}</Text>
+                    ) : (
+                      <Text style={styles.aiLessonPlaceholder}>Swipe through slides above, then scroll down for the full AI-generated masterclass!</Text>
+                    )}
+                  </LinearGradient>
+                </View>
+              )}
+              
+              <View style={{ height: 100 }} />
             </ScrollView>
 
             {/* Video Controls */}
@@ -693,4 +828,26 @@ const styles = StyleSheet.create({
   bottomNav: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   bottomNavGradient: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 12, paddingBottom: Platform.OS === 'ios' ? 28 : 12, borderTopWidth: 1, borderTopColor: COLORS.cardBorder },
   navItem: { alignItems: 'center', gap: 4 }, navLabel: { fontSize: 10, color: COLORS.textMuted, fontWeight: '600' }, navLabelActive: { color: COLORS.gold },
+  // AI Lesson Section styles
+  aiLessonSection: { marginTop: 30, paddingBottom: 20 },
+  aiLessonCard: { borderRadius: 20, padding: 24, borderWidth: 1, borderColor: COLORS.gold + '40' },
+  aiLessonHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 20 },
+  aiLessonLabel: { fontSize: 14, fontWeight: '800', color: COLORS.gold, letterSpacing: 2, flex: 1 },
+  aiLoadingContainer: { alignItems: 'center', paddingVertical: 40 },
+  aiLoadingText: { fontSize: 14, color: COLORS.textMuted, marginTop: 16, textAlign: 'center' },
+  aiLessonText: { fontSize: 15, color: COLORS.text, lineHeight: 26 },
+  aiLessonPlaceholder: { fontSize: 14, color: COLORS.textMuted, fontStyle: 'italic', textAlign: 'center', paddingVertical: 20 },
+  // OMEGA Agent Special Styles
+  omegaCard: { borderWidth: 3, borderColor: '#FF00FF', shadowColor: '#FF00FF', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 20, elevation: 20 },
+  omegaGradient: { paddingVertical: 30 },
+  omegaBanner: { backgroundColor: 'rgba(255,255,255,0.2)', paddingVertical: 6, paddingHorizontal: 16, borderRadius: 20, alignSelf: 'center', marginBottom: 16 },
+  omegaBannerText: { color: '#FFD700', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  omegaIconContainer: { width: 70, height: 70, borderRadius: 35, backgroundColor: 'rgba(255,215,0,0.3)', borderWidth: 3, borderColor: '#FFD700' },
+  omegaIcon: { fontSize: 36 },
+  omegaBadge: { backgroundColor: '#FFD700', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
+  omegaBadgeText: { color: '#000', fontSize: 14, fontWeight: '900' },
+  omegaName: { fontSize: 32, color: '#FFD700', textShadowColor: '#FF00FF', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 },
+  omegaTitle: { fontSize: 16, color: '#FFD700', fontWeight: '700' },
+  omegaDescription: { fontSize: 13, color: 'rgba(255,255,255,0.9)', textAlign: 'center', marginTop: 8, marginBottom: 16, fontStyle: 'italic' },
+  omegaStatValue: { fontSize: 22, color: '#FFD700' },
 });
