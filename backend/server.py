@@ -1064,6 +1064,28 @@ async def _generate_fallback_signals(agent: dict, timeframe: str, live_prices: d
          "reasoning": "BOJ policy divergence creating momentum for USD strength against Yen",
          "indicators": ["Interest Rate Differential", "Risk-On Flow", "Trend Continuation Pattern"]},
         
+        # GOLD PAIRS - Premium metals trading
+        {"symbol": "XAU/USD", "display": "XAUUSD", "market_type": "gold", "direction": "BUY",
+         "sl_pips": 200, "tp1_pips": 200, "tp2_pips": 400, "tp3_pips": 600, "pip_value": 0.01, "decimals": 2,
+         "reasoning": "Safe-haven demand surge with geopolitical tensions and Fed rate cut expectations",
+         "indicators": ["Safe-Haven Flow", "Fed Dovish Pivot", "Order Block Support at 2300"]},
+        {"symbol": "XAU/EUR", "display": "XAUEUR", "market_type": "gold", "direction": "BUY",
+         "sl_pips": 180, "tp1_pips": 180, "tp2_pips": 360, "tp3_pips": 540, "pip_value": 0.01, "decimals": 2,
+         "reasoning": "Euro weakness combined with gold strength creating bullish momentum",
+         "indicators": ["EUR Weakness", "Gold Demand", "Bullish Engulfing Pattern"]},
+        {"symbol": "XAU/GBP", "display": "XAUGBP", "market_type": "gold", "direction": "BUY",
+         "sl_pips": 150, "tp1_pips": 150, "tp2_pips": 300, "tp3_pips": 450, "pip_value": 0.01, "decimals": 2,
+         "reasoning": "Pound pressure from Brexit concerns boosting gold/GBP cross",
+         "indicators": ["GBP Weakness", "Risk-Off Sentiment", "Ascending Channel"]},
+        {"symbol": "XAU/AUD", "display": "XAUAUD", "market_type": "gold", "direction": "BUY",
+         "sl_pips": 250, "tp1_pips": 250, "tp2_pips": 500, "tp3_pips": 750, "pip_value": 0.01, "decimals": 2,
+         "reasoning": "Australian commodity cycle weakness supporting gold against AUD",
+         "indicators": ["Commodity Cycle", "RBA Policy", "Technical Breakout"]},
+        {"symbol": "XAG/USD", "display": "XAGUSD", "market_type": "gold", "direction": "BUY",
+         "sl_pips": 50, "tp1_pips": 50, "tp2_pips": 100, "tp3_pips": 150, "pip_value": 0.001, "decimals": 3,
+         "reasoning": "Silver industrial demand surge with solar panel and EV battery production",
+         "indicators": ["Industrial Demand", "Gold/Silver Ratio", "Breakout Pattern"]},
+        
         # CRYPTO - Fixed 1:3 RR (TP1=1xSL, TP2=2xSL, TP3=3xSL)
         {"symbol": "BTC/USD", "display": "BTCUSD", "market_type": "crypto", "direction": "BUY",
          "sl_pips": 1500, "tp1_pips": 1500, "tp2_pips": 3000, "tp3_pips": 4500, "pip_value": 1, "decimals": 2,
