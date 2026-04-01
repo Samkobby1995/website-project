@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Header
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,9 +9,10 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import random
 import json
+import httpx
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from strategies import PREBUILT_STRATEGIES, PREBUILT_EA_TEMPLATES
 from market_data import fetch_real_market_data
@@ -42,6 +44,52 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ==================== MODELS ====================
+
+# Auth Models
+class User(BaseModel):
+    user_id: str = Field(default_factory=lambda: f"user_{uuid.uuid4().hex[:12]}")
+    email: str
+    name: str
+    picture: Optional[str] = None
+    subscription_tier: str = "free"  # free, pro, elite
+    subscription_expires: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class SessionRequest(BaseModel):
+    session_id: str
+
+class DemoLoginRequest(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    subscription_tier: str = "free"
+
+class SubscriptionRequest(BaseModel):
+    tier: str  # free, pro, elite
+
+# Helper to get current user from token
+async def get_current_user(authorization: Optional[str] = Header(None)):
+    if not authorization:
+        return None
+    
+    token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
+    
+    session = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not session:
+        return None
+    
+    # Check expiry
+    expires_at = session.get("expires_at")
+    if expires_at:
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < datetime.now(timezone.utc):
+            return None
+    
+    user = await db.users.find_one({"user_id": session["user_id"]}, {"_id": 0})
+    return user
 
 class StatusCheck(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -1595,6 +1643,227 @@ The chart shows clear price action that can be traded.
 
 🎓 Remember: Patience is key. Wait for the perfect setup!"""
         }
+
+# ==================== AUTH ENDPOINTS ====================
+
+@api_router.post("/auth/session")
+async def process_session(request: SessionRequest):
+    """Process OAuth session_id and create user session"""
+    try:
+        # Call Emergent Auth to get user data
+        async with httpx.AsyncClient() as client_http:
+            response = await client_http.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": request.session_id}
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid session")
+            
+            user_data = response.json()
+        
+        # Check if user exists
+        existing_user = await db.users.find_one({"email": user_data["email"]}, {"_id": 0})
+        
+        if existing_user:
+            user_id = existing_user["user_id"]
+            # Update user data
+            await db.users.update_one(
+                {"user_id": user_id},
+                {"$set": {"name": user_data["name"], "picture": user_data.get("picture")}}
+            )
+        else:
+            # Create new user
+            user_id = f"user_{uuid.uuid4().hex[:12]}"
+            new_user = {
+                "user_id": user_id,
+                "email": user_data["email"],
+                "name": user_data["name"],
+                "picture": user_data.get("picture"),
+                "subscription_tier": "free",
+                "created_at": datetime.now(timezone.utc)
+            }
+            await db.users.insert_one(new_user)
+        
+        # Create session
+        session_token = f"session_{uuid.uuid4().hex}"
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        await db.user_sessions.insert_one({
+            "user_id": user_id,
+            "session_token": session_token,
+            "expires_at": expires_at,
+            "created_at": datetime.now(timezone.utc)
+        })
+        
+        # Get user for response
+        user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+        
+        return {"session_token": session_token, "user": user}
+        
+    except Exception as e:
+        logger.error(f"Session processing error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/auth/demo-login")
+async def demo_login(request: DemoLoginRequest):
+    """Demo login for mobile testing"""
+    try:
+        # Check if demo user exists
+        existing_user = await db.users.find_one({"email": request.email}, {"_id": 0})
+        
+        if existing_user:
+            user_id = existing_user["user_id"]
+        else:
+            user_id = f"user_{uuid.uuid4().hex[:12]}"
+            new_user = {
+                "user_id": user_id,
+                "email": request.email,
+                "name": request.name,
+                "subscription_tier": request.subscription_tier,
+                "created_at": datetime.now(timezone.utc)
+            }
+            await db.users.insert_one(new_user)
+        
+        # Create session
+        session_token = f"session_{uuid.uuid4().hex}"
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        await db.user_sessions.insert_one({
+            "user_id": user_id,
+            "session_token": session_token,
+            "expires_at": expires_at,
+            "created_at": datetime.now(timezone.utc)
+        })
+        
+        user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+        
+        return {"session_token": session_token, "user": user}
+        
+    except Exception as e:
+        logger.error(f"Demo login error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/auth/me")
+async def get_current_user_endpoint(authorization: Optional[str] = Header(None)):
+    """Get current authenticated user"""
+    user = await get_current_user(authorization)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+@api_router.post("/auth/logout")
+async def logout(authorization: Optional[str] = Header(None)):
+    """Logout user and invalidate session"""
+    if authorization:
+        token = authorization.replace("Bearer ", "") if authorization.startswith("Bearer ") else authorization
+        await db.user_sessions.delete_one({"session_token": token})
+    return {"message": "Logged out successfully"}
+
+@api_router.post("/auth/subscription")
+async def update_subscription(request: SubscriptionRequest, authorization: Optional[str] = Header(None)):
+    """Update user subscription tier"""
+    user = await get_current_user(authorization)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    valid_tiers = ["free", "pro", "elite"]
+    if request.tier not in valid_tiers:
+        raise HTTPException(status_code=400, detail="Invalid subscription tier")
+    
+    expires = None
+    if request.tier != "free":
+        expires = datetime.now(timezone.utc) + timedelta(days=30)
+    
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$set": {"subscription_tier": request.tier, "subscription_expires": expires}}
+    )
+    
+    return {"message": f"Subscription updated to {request.tier}", "tier": request.tier}
+
+# ==================== INDICATOR CALCULATIONS ====================
+
+@api_router.post("/indicators/calculate")
+async def calculate_indicators(data: dict):
+    """Calculate RSI, MACD, and other indicators from price data"""
+    try:
+        prices = data.get("prices", [])
+        if len(prices) < 26:
+            return {"error": "Need at least 26 price points for MACD"}
+        
+        # Calculate RSI (14-period)
+        rsi = calculate_rsi(prices, 14)
+        
+        # Calculate MACD (12, 26, 9)
+        macd_line, signal_line, histogram = calculate_macd(prices)
+        
+        # Calculate EMA
+        ema_20 = calculate_ema(prices, 20)
+        ema_50 = calculate_ema(prices, 50) if len(prices) >= 50 else None
+        
+        return {
+            "rsi": round(rsi, 2),
+            "rsi_signal": "Oversold (BUY)" if rsi < 30 else "Overbought (SELL)" if rsi > 70 else "Neutral",
+            "macd": {
+                "line": round(macd_line, 5),
+                "signal": round(signal_line, 5),
+                "histogram": round(histogram, 5),
+                "trend": "Bullish" if histogram > 0 else "Bearish"
+            },
+            "ema_20": round(ema_20, 5),
+            "ema_50": round(ema_50, 5) if ema_50 else None,
+            "trend": "Bullish" if ema_20 > ema_50 else "Bearish" if ema_50 else "N/A"
+        }
+    except Exception as e:
+        logger.error(f"Indicator calculation error: {e}")
+        return {"error": str(e)}
+
+def calculate_rsi(prices: List[float], period: int = 14) -> float:
+    """Calculate RSI indicator"""
+    if len(prices) < period + 1:
+        return 50.0
+    
+    deltas = [prices[i] - prices[i-1] for i in range(1, len(prices))]
+    gains = [d if d > 0 else 0 for d in deltas]
+    losses = [-d if d < 0 else 0 for d in deltas]
+    
+    avg_gain = sum(gains[-period:]) / period
+    avg_loss = sum(losses[-period:]) / period
+    
+    if avg_loss == 0:
+        return 100.0
+    
+    rs = avg_gain / avg_loss
+    rsi = 100 - (100 / (1 + rs))
+    return rsi
+
+def calculate_ema(prices: List[float], period: int) -> float:
+    """Calculate EMA (Exponential Moving Average)"""
+    if len(prices) < period:
+        return prices[-1] if prices else 0
+    
+    multiplier = 2 / (period + 1)
+    ema = sum(prices[:period]) / period  # SMA for first period
+    
+    for price in prices[period:]:
+        ema = (price - ema) * multiplier + ema
+    
+    return ema
+
+def calculate_macd(prices: List[float]) -> tuple:
+    """Calculate MACD (12, 26, 9)"""
+    ema_12 = calculate_ema(prices, 12)
+    ema_26 = calculate_ema(prices, 26)
+    
+    macd_line = ema_12 - ema_26
+    
+    # For signal line, we need MACD values over time
+    # Simplified: use current MACD as approximation
+    signal_line = macd_line * 0.9  # Approximation
+    histogram = macd_line - signal_line
+    
+    return macd_line, signal_line, histogram
 
 # Include the router in the main app
 app.include_router(api_router)
