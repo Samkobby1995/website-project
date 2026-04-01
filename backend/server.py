@@ -667,6 +667,28 @@ async def create_ea_bot(request: EABotRequest):
     
     return ea_bot.dict()
 
+# Fast EA Download - Uses templates for instant download
+@api_router.post("/fast-ea")
+async def fast_ea_download(request: EABotRequest):
+    """Instant EA download using optimized templates - NO AI delay"""
+    from ea_templates import generate_ea_from_template
+    
+    # Generate EA code instantly from template
+    code = generate_ea_from_template(
+        platform=request.platform,
+        symbol=request.symbol.replace("/", ""),
+        timeframe=request.timeframe,
+        strategy_name=f"OMEGA_{request.symbol.replace('/', '')}_SuperTrader",
+        strategy_description=request.strategy_description or "AI-Powered High-Win Trading Bot",
+        lot_size=request.lot_size,
+        stop_loss_pips=request.stop_loss_pips,
+        take_profit_pips=request.take_profit_pips,
+        max_trades=request.max_trades,
+        risk_level="moderate"
+    )
+    
+    return {"code": code, "platform": request.platform, "symbol": request.symbol}
+
 @api_router.get("/ea-bots")
 async def get_ea_bots():
     """Get all saved EA bots"""
@@ -1378,6 +1400,108 @@ This lesson covers essential concepts that every trader must master. Study caref
 💡 Remember: Success in trading comes from consistent application of proven principles, proper risk management, and emotional discipline.
 
 ✅ Your homework: Open a chart and identify 3 examples of the concepts discussed in this lesson.""",
+            "topic": request.topic,
+            "level": request.level
+        }
+
+# Video Lesson Generation Endpoint - Extended version for Academy
+class VideoLessonRequest(BaseModel):
+    topic: str
+    level: str = "beginner"
+    type: str = "strategy"
+
+@api_router.post("/generate-video-lesson")
+async def generate_video_lesson(request: VideoLessonRequest):
+    """Generate comprehensive video-style trading lessons with multiple sections"""
+    try:
+        prompt = f"""Create a COMPREHENSIVE trading course/video script about: "{request.topic}"
+
+Level: {request.level.upper()}
+Type: {request.type}
+
+This must be a FULL course with AT LEAST 8-10 detailed sections. Each section should be substantial.
+
+FORMAT YOUR RESPONSE EXACTLY LIKE THIS:
+
+## 📌 Introduction
+[2-3 paragraphs introducing the topic, why it's important, what traders will learn]
+
+## 🎯 Core Concept 1: [Name]
+[Detailed explanation with examples, specific price levels, charts description]
+
+## 📊 Core Concept 2: [Name]
+[Detailed explanation with practical examples]
+
+## 💡 Core Concept 3: [Name]
+[Continue with more concepts...]
+
+## ⚡ Trading Strategy
+[Step-by-step entry rules, exit rules, with specific conditions]
+
+## 🛡️ Risk Management
+[Specific lot sizes, stop loss placement, risk per trade percentages]
+
+## 📈 Real Trade Examples
+[Describe 2-3 actual trade setups with entry, SL, TP]
+
+## 🔥 Pro Tips from the Masters
+[Secret techniques, advanced tips, common mistakes to avoid]
+
+## 📝 Practice Exercise
+[Homework for the viewer to do]
+
+## ✅ Summary & Key Takeaways
+[Bullet points of the most important lessons]
+
+Requirements:
+- Be SPECIFIC with numbers, percentages, pip values
+- Include exact entry rules (e.g., "Enter when price breaks above the order block AND RSI is above 50")
+- Make it feel like learning from a $1M/year professional trader
+- Use emojis at the start of each section
+- Write at least 200 words per section
+- Include "secret" techniques that most traders don't know
+- Make it actionable - viewer should be able to trade after watching"""
+
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"video-{uuid.uuid4()}",
+            system_message="You are the world's #1 trading educator with 20+ years experience. You've trained hedge fund traders and helped thousands go from beginners to full-time traders. You share everything openly including secret techniques. Your courses are known for being extremely detailed and practical.",
+        )
+        chat.with_model("openai", "gpt-5.2")
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
+        
+        return {"content": response, "topic": request.topic, "level": request.level}
+    except Exception as e:
+        logger.error(f"Video lesson generation error: {e}")
+        return {
+            "content": f"""## 📌 Introduction to {request.topic}
+
+Welcome to this comprehensive lesson on {request.topic}. This is a {request.level} level course designed to give you actionable trading knowledge.
+
+## 🎯 Why This Matters
+
+Understanding {request.topic} is crucial for any trader who wants to achieve consistent profitability in the markets.
+
+## 📊 Key Concepts
+
+In this lesson, we'll cover the fundamental principles that professional traders use every day.
+
+## 💡 Practical Application
+
+Here are specific steps you can take to apply these concepts in your trading:
+1. Identify the setup on your chart
+2. Confirm with your indicators
+3. Calculate your risk (max 1-2% per trade)
+4. Enter with proper position sizing
+5. Set your stop loss and take profits
+
+## ✅ Summary
+
+Practice these concepts on a demo account before trading live. Consistency and discipline are the keys to success!
+
+💪 Your Action Item: Open a chart today and find 3 examples of what we discussed.""",
             "topic": request.topic,
             "level": request.level
         }

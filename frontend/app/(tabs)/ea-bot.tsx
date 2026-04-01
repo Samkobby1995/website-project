@@ -225,10 +225,10 @@ export default function AIAgentScreen() {
       const hasSignals = signals.length > 0;
       const signalData = hasSignals ? signals[0] : null;
       
-      // Build proper EABotRequest format for backend
+      // Build proper EABotRequest format for backend - use FAST endpoint for instant download
       const requestBody = {
         platform: platform,
-        symbol: signalData?.symbol || 'EURUSD',
+        symbol: signalData?.symbol?.replace('/', '') || 'EURUSD',
         timeframe: timeframe || 'H1',
         lot_size: 0.01,
         stop_loss_pips: 50,
@@ -237,10 +237,10 @@ export default function AIAgentScreen() {
         strategy_description: signalData 
           ? `${signalData.symbol} ${signalData.direction} Strategy - Entry: ${signalData.entry_price}, SL: ${signalData.stop_loss}, TP: ${signalData.take_profit_3}`
           : 'OMEGA Universal High-Win Trading Strategy with Smart Money Concepts, Order Blocks, and Liquidity Sweeps. Uses RSI, MACD, and EMA for entry confirmation.',
-        ai_model: 'openai'
       };
       
-      const res = await fetch(`${API_BASE}/api/generate-ea`, {
+      // Use FAST-EA endpoint for instant download (no AI delay)
+      const res = await fetch(`${API_BASE}/api/fast-ea`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
