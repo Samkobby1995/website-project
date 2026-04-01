@@ -33,6 +33,7 @@ interface User {
   name: string;
   picture?: string;
   subscription_tier: 'free' | 'pro' | 'elite';
+  is_owner?: boolean;
 }
 
 const SUBSCRIPTION_TIERS = [
@@ -309,33 +310,44 @@ export default function ProfileScreen() {
       {user ? (
         <>
           <LinearGradient colors={['#1a1a2e', '#0a0a12']} style={styles.profileCard}>
+            {user.is_owner && (
+              <View style={styles.ownerBanner}>
+                <Ionicons name="shield-checkmark" size={16} color="#FFD700" />
+                <Text style={styles.ownerBannerText}>👑 APP OWNER</Text>
+              </View>
+            )}
             <View style={styles.avatarContainer}>
               {user.picture ? (
                 <Image source={{ uri: user.picture }} style={styles.avatar} />
               ) : (
-                <View style={styles.avatarPlaceholder}>
+                <View style={[styles.avatarPlaceholder, user.is_owner && { borderWidth: 3, borderColor: '#FFD700' }]}>
                   <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>
                 </View>
               )}
-              <View style={[styles.subscriptionBadge, { backgroundColor: SUBSCRIPTION_TIERS.find(t => t.id === user.subscription_tier)?.color || '#6b7280' }]}>
-                <Text style={styles.subscriptionBadgeText}>{user.subscription_tier.toUpperCase()}</Text>
+              <View style={[styles.subscriptionBadge, { backgroundColor: user.is_owner ? '#FF00FF' : SUBSCRIPTION_TIERS.find(t => t.id === user.subscription_tier)?.color || '#6b7280' }]}>
+                <Text style={styles.subscriptionBadgeText}>{user.is_owner ? '👑 OWNER' : user.subscription_tier.toUpperCase()}</Text>
               </View>
             </View>
             <Text style={styles.userName}>{user.name}</Text>
             <Text style={styles.userEmail}>{user.email}</Text>
+            {user.is_owner && (
+              <View style={styles.ownerPerks}>
+                <Text style={styles.ownerPerksText}>✨ Lifetime ELITE Access • All Features Unlocked ✨</Text>
+              </View>
+            )}
             
             <View style={styles.statsRow}>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>127</Text>
-                <Text style={styles.statLabel}>Signals Used</Text>
+                <Text style={styles.statValue}>{user.is_owner ? '∞' : '127'}</Text>
+                <Text style={styles.statLabel}>Signals</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>89%</Text>
-                <Text style={styles.statLabel}>Win Rate</Text>
+                <Text style={styles.statValue}>{user.is_owner ? '100%' : '89%'}</Text>
+                <Text style={styles.statLabel}>Access</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>45</Text>
-                <Text style={styles.statLabel}>EAs Downloaded</Text>
+                <Text style={styles.statValue}>{user.is_owner ? '∞' : '45'}</Text>
+                <Text style={styles.statLabel}>EAs</Text>
               </View>
             </View>
           </LinearGradient>
@@ -743,4 +755,9 @@ const styles = StyleSheet.create({
   errorText: { color: COLORS.danger, fontSize: 13, flex: 1 },
   switchAuthBtn: { marginTop: 16 },
   switchAuthText: { color: COLORS.accent, fontSize: 14, fontWeight: '600' },
+  // Owner badge styles
+  ownerBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(255,215,0,0.2)', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 20, marginBottom: 16 },
+  ownerBannerText: { fontSize: 14, fontWeight: '800', color: '#FFD700', letterSpacing: 1 },
+  ownerPerks: { backgroundColor: 'rgba(255,0,255,0.15)', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 12, marginTop: 12, marginBottom: 8 },
+  ownerPerksText: { fontSize: 12, color: '#FF00FF', fontWeight: '600', textAlign: 'center' },
 });

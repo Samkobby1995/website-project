@@ -1977,6 +1977,43 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Seed OWNER account on startup
+@app.on_event("startup")
+async def seed_owner_account():
+    """Create the owner account with full ELITE access"""
+    owner_email = "rocksonsamuelnanayady@gmail.com"
+    owner_password = "y0024795@m09906804@Z1995_JesusisKing"
+    
+    # Check if owner already exists
+    existing = await db.users.find_one({"email": owner_email.lower()})
+    
+    if not existing:
+        # Create owner account
+        owner_user = {
+            "user_id": "owner_001",
+            "email": owner_email.lower(),
+            "name": "Rockson Samuel",
+            "password_hash": hash_password(owner_password),
+            "subscription_tier": "elite",
+            "is_owner": True,
+            "subscription_expires": datetime.now(timezone.utc) + timedelta(days=36500),  # 100 years
+            "created_at": datetime.now(timezone.utc)
+        }
+        await db.users.insert_one(owner_user)
+        logger.info(f"✅ Owner account created: {owner_email}")
+    else:
+        # Update existing to ELITE owner status
+        await db.users.update_one(
+            {"email": owner_email.lower()},
+            {"$set": {
+                "subscription_tier": "elite",
+                "is_owner": True,
+                "password_hash": hash_password(owner_password),
+                "subscription_expires": datetime.now(timezone.utc) + timedelta(days=36500)
+            }}
+        )
+        logger.info(f"✅ Owner account updated to ELITE: {owner_email}")
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
