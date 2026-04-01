@@ -34,6 +34,14 @@ interface User {
   picture?: string;
   subscription_tier: 'free' | 'pro' | 'elite';
   is_owner?: boolean;
+  unlimited_signals?: boolean;
+  unlimited_eas?: boolean;
+  all_agents_access?: boolean;
+  omega_access?: boolean;
+  premium_strategies?: boolean;
+  indicator_tools?: boolean;
+  chart_analyzer?: boolean;
+  video_academy?: boolean;
 }
 
 const SUBSCRIPTION_TIERS = [
@@ -309,11 +317,11 @@ export default function ProfileScreen() {
     <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
       {user ? (
         <>
-          <LinearGradient colors={['#1a1a2e', '#0a0a12']} style={styles.profileCard}>
+          <LinearGradient colors={user.is_owner ? ['#2a0a3a', '#1a0a2e', '#0a0a12'] : ['#1a1a2e', '#0a0a12']} style={styles.profileCard}>
             {user.is_owner && (
               <View style={styles.ownerBanner}>
                 <Ionicons name="shield-checkmark" size={16} color="#FFD700" />
-                <Text style={styles.ownerBannerText}>👑 APP OWNER</Text>
+                <Text style={styles.ownerBannerText}>👑 APP OWNER - FULL ACCESS</Text>
               </View>
             )}
             <View style={styles.avatarContainer}>
@@ -330,26 +338,48 @@ export default function ProfileScreen() {
             </View>
             <Text style={styles.userName}>{user.name}</Text>
             <Text style={styles.userEmail}>{user.email}</Text>
+            
             {user.is_owner && (
-              <View style={styles.ownerPerks}>
-                <Text style={styles.ownerPerksText}>✨ Lifetime ELITE Access • All Features Unlocked ✨</Text>
+              <View style={styles.ownerFeaturesSection}>
+                <Text style={styles.ownerPerksTitle}>✨ YOUR OWNER PRIVILEGES ✨</Text>
+                <View style={styles.ownerFeaturesList}>
+                  {[
+                    { icon: 'infinite', label: 'Unlimited AI Signals', active: true },
+                    { icon: 'people', label: 'All 10 AI Agents', active: true },
+                    { icon: 'planet', label: 'OMEGA (1M+ IQ) Access', active: true },
+                    { icon: 'download', label: 'Unlimited EA Downloads', active: true },
+                    { icon: 'diamond', label: 'Premium Strategies', active: true },
+                    { icon: 'analytics', label: 'RSI/MACD/EMA Tools', active: true },
+                    { icon: 'camera', label: 'Chart Analyzer', active: true },
+                    { icon: 'videocam', label: 'Video Academy', active: true },
+                    { icon: 'time', label: 'Lifetime Access', active: true },
+                  ].map((feature, i) => (
+                    <View key={i} style={styles.ownerFeatureItem}>
+                      <Ionicons name={feature.icon as any} size={18} color={feature.active ? COLORS.success : COLORS.textMuted} />
+                      <Text style={[styles.ownerFeatureText, feature.active && { color: COLORS.success }]}>{feature.label}</Text>
+                      <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
+                    </View>
+                  ))}
+                </View>
               </View>
             )}
             
-            <View style={styles.statsRow}>
-              <View style={styles.statItem}>
-                <Text style={styles.statValue}>{user.is_owner ? '∞' : '127'}</Text>
-                <Text style={styles.statLabel}>Signals</Text>
+            {!user.is_owner && (
+              <View style={styles.statsRow}>
+                <View style={styles.statItem}>
+                  <Text style={styles.statValue}>127</Text>
+                  <Text style={styles.statLabel}>Signals</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statValue}>89%</Text>
+                  <Text style={styles.statLabel}>Win Rate</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statValue}>45</Text>
+                  <Text style={styles.statLabel}>EAs</Text>
+                </View>
               </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statValue}>{user.is_owner ? '100%' : '89%'}</Text>
-                <Text style={styles.statLabel}>Access</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statValue}>{user.is_owner ? '∞' : '45'}</Text>
-                <Text style={styles.statLabel}>EAs</Text>
-              </View>
-            </View>
+            )}
           </LinearGradient>
           
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
@@ -760,4 +790,9 @@ const styles = StyleSheet.create({
   ownerBannerText: { fontSize: 14, fontWeight: '800', color: '#FFD700', letterSpacing: 1 },
   ownerPerks: { backgroundColor: 'rgba(255,0,255,0.15)', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 12, marginTop: 12, marginBottom: 8 },
   ownerPerksText: { fontSize: 12, color: '#FF00FF', fontWeight: '600', textAlign: 'center' },
+  ownerFeaturesSection: { width: '100%', marginTop: 20, backgroundColor: 'rgba(255,215,0,0.05)', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: 'rgba(255,215,0,0.2)' },
+  ownerPerksTitle: { fontSize: 14, fontWeight: '800', color: '#FFD700', textAlign: 'center', marginBottom: 16, letterSpacing: 1 },
+  ownerFeaturesList: { gap: 10 },
+  ownerFeatureItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 10 },
+  ownerFeatureText: { flex: 1, fontSize: 13, color: COLORS.text, fontWeight: '600' },
 });
